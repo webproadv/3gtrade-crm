@@ -90,6 +90,8 @@ export async function ensureCentralino(tx: Tx, tenantId: string): Promise<string
   }
   // gli archivi (esiti, parametri, zone, operatori, script, messaggi, agenti) restano gestiti dall'amministratore
   for (const m of STANDARD_MODULES) if (CALLCENTER_MODULES.includes(m.name)) await restrictActions(tx, m, profileId);
+  // la coda lead è un elenco comune: il Centralino deve vederla tutta, non solo i lead assegnati a lui
+  await tx.query(`UPDATE modules SET sharing = 'public_read' WHERE name = 'Leads' AND sharing = 'private'`);
   // le vendite non vedono la zona call center
   await tx.query(
     `UPDATE profile_module_permissions SET can_view = false, can_create = false, can_edit = false, can_delete = false

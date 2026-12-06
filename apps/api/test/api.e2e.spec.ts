@@ -933,9 +933,9 @@ describe('viste salvate delle liste', () => {
     const search = await as('vAdmin').post('/list-views/query', { module: 'Leads', config, q: 'gam' });
     expect(search.body.total).toBe(1);
 
-    // il commerciale vede solo i propri record anche attraverso la vista
+    // i lead sono un elenco comune (serve al call center): il commerciale li vede anche attraverso la vista
     const rep2 = await as('v_rep2').post('/list-views/query', { module: 'Leads', config });
-    expect(rep2.body.total).toBe(0);
+    expect(rep2.body.total).toBe(3);
   });
 
   it('salva viste personali e pubbliche e ne controlla i permessi', async () => {

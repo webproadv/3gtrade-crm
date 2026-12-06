@@ -91,7 +91,7 @@ const LEADS: StandardModule = {
   labelSingular: 'Lead',
   icon: 'user-plus',
   labelFields: ['first_name', 'last_name'],
-  sharing: 'private',
+  sharing: 'public_read',
   inheritPermissionsFrom: 'Contacts',
   fields: [
     { name: 'lead_number', label: 'Numero lead', type: 'text', block: LEAD.info, inList: true, options: { computed: true } },

@@ -36,7 +36,7 @@ function useAgenda() {
     reload().catch((e) => setError(e instanceof Error ? e.message : 'Errore di caricamento'));
   }, [reload]);
   const hidden = useMemo(
-    () => new Set(String(settings?.data.agenda_hidden_days ?? '').split(',').map((x) => x.trim().toLowerCase()).filter(Boolean)),
+    () => new Set(String(settings?.data.agenda_hidden_days ?? 'Dom').split(',').map((x) => x.trim().toLowerCase()).filter(Boolean)),
     [settings],
   );
   return { agents, slots, settings, hidden, error, reload, setError };

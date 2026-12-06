@@ -71,6 +71,7 @@ button.link.danger { color: var(--danger); }
 .brand img { display: block; height: 34px; width: 100%; object-fit: contain; }
 .nav-toggle { display: flex; justify-content: space-between; width: 100%; background: none; border: 0; color: var(--sidebar-text); padding: 8px 20px; font: inherit; font-weight: 600; cursor: pointer; text-align: left; }
 .nav-toggle:hover { background: rgba(255, 255, 255, 0.06); }
+.nav-sub { display: flex; flex-direction: column; }
 .nav-sub a { padding: 6px 20px 6px 34px !important; font-size: 14px; }
 .nav-group.tnc .nav-toggle { border-left: 3px solid #57a860; padding-left: 17px; }
 .sidebar nav { display: flex; flex-direction: column; flex: 1; overflow: hidden; }
