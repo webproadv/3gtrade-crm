@@ -11,6 +11,7 @@ import { HealthController } from './common/health.controller';
 import { APP_CONFIG, AppConfig } from './config';
 import { DbModule } from './db/db.module';
 import { EVENT_HANDLERS, LoggingHandler } from './events/event-handlers';
+import { CallOutcomeHandler } from './callcenter/call-outcome.handler';
 import { OutboxWorker } from './events/outbox.worker';
 import { MetadataController } from './metadata/metadata.controller';
 import { MetadataService } from './metadata/metadata.service';
@@ -55,7 +56,12 @@ export class AppModule {
         ReportsService,
         AdminService,
         LoggingHandler,
-        { provide: EVENT_HANDLERS, useFactory: (log: LoggingHandler) => [log], inject: [LoggingHandler] },
+        CallOutcomeHandler,
+        {
+          provide: EVENT_HANDLERS,
+          useFactory: (log: LoggingHandler, call: CallOutcomeHandler) => [log, call],
+          inject: [LoggingHandler, CallOutcomeHandler],
+        },
         OutboxWorker,
         { provide: APP_GUARD, useClass: AuthGuard },
         { provide: APP_FILTER, useClass: ErrorsFilter },

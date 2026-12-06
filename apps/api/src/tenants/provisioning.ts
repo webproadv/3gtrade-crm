@@ -2,6 +2,7 @@ import { Pool } from 'pg';
 import * as bcrypt from 'bcryptjs';
 import { STANDARD_MODULES, StandardModule } from '../metadata/standard-modules';
 import { Tx } from '../db/database.service';
+import { seedCallOutcomes } from '../callcenter/outcomes';
 import { DEFAULT_REPORTS } from '../reports/default-reports';
 
 export interface NewTenant {
@@ -114,6 +115,10 @@ export async function ensureStandardModules(pool: Pool): Promise<string[]> {
             // il profilo "Amministratore" resta completo, gli altri ricevono le restrizioni del modulo
             await restrictActions(tx, m, null);
           }
+          if (m.name === 'CallOutcomes') {
+            const admin = (await tx.query(`SELECT id FROM users WHERE is_admin AND active ORDER BY created_at LIMIT 1`)).rows[0];
+            if (admin) await seedCallOutcomes(tx, t.id, admin.id);
+          }
           added.push(`${t.slug}: modulo ${m.name}`);
           continue;
         }
@@ -201,6 +206,7 @@ export async function provisionTenant(pool: Pool, t: NewTenant) {
     ).rows[0].id;
 
     await insertDefaultReports(tx, tenantId, adminId);
+    await seedCallOutcomes(tx, tenantId, adminId);
 
     return {
       tenantId,

@@ -208,7 +208,7 @@ describe('record e permessi', () => {
 
     const rel = await as('rep1').get(`/records/Accounts/${accountId}/related`);
     const byModule = Object.fromEntries(rel.body.map((r: any) => [`${r.module}.${r.field}`, r.total]));
-    expect(byModule).toEqual({ 'Contacts.account_id': 1, 'Opportunities.account_id': 1, 'Activities.account_id': 0, 'SalesOrders.account_id': 0 });
+    expect(byModule).toEqual({ 'Contacts.account_id': 1, 'Opportunities.account_id': 1, 'Activities.account_id': 0, 'Calls.account_id': 0, 'SalesOrders.account_id': 0 });
 
     const upd = await as('rep1').patch(`/records/Opportunities/${opp.body.id}`, { data: { sales_stage: 'Chiusa vinta' } });
     expect(upd.body.data.sales_stage).toBe('Chiusa vinta');
@@ -673,5 +673,56 @@ describe('PDA e prodotti', () => {
       config: { columns: ['order_number', 'grand_total'], groupBy: { field: 'status' }, totals: [{ field: 'grand_total', fn: 'sum' }] },
     });
     expect(r.body.totals).toEqual({ count: 2, 'sum:grand_total': 68.6 });
+  });
+});
+
+describe('call center', () => {
+  let contactId: string;
+  const outcomeId = async (name: string) => {
+    const r = await as('admin').get('/records/CallOutcomes?pageSize=50');
+    return r.body.items.find((o: any) => o.data.name === name).id as string;
+  };
+
+  it('crea gli esiti predefiniti e i campi del contatto', async () => {
+    const r = await as('admin').get('/records/CallOutcomes?pageSize=50');
+    expect(r.status).toBe(200);
+    expect(r.body.items.map((o: any) => o.data.name)).toContain('Appuntamento fissato');
+    const c = await as('rep1').post('/records/Contacts', { data: { last_name: 'Bianchi', phone: '+39 051 123456' } });
+    expect(c.status).toBe(201);
+    contactId = c.body.id;
+    expect(c.body.data.do_not_call).toBeUndefined();
+  });
+
+  it('richiede la data per gli esiti di richiamo e crea l\'attività pianificata', async () => {
+    const outcome_id = await outcomeId('Da richiamare');
+    const bad = await as('rep1').post('/records/Calls', { data: { contact_id: contactId, outcome_id } });
+    expect(bad.status).toBe(400);
+    const ok = await as('rep1').post('/records/Calls', {
+      data: { contact_id: contactId, outcome_id, callback_at: '2030-01-15T10:00:00Z', subject: 'Prima chiamata' },
+    });
+    expect(ok.status).toBe(201);
+    const worker = app.get(OutboxWorker);
+    while ((await worker.tick()) > 0);
+    const acts = await as('rep1').get('/records/Activities?pageSize=100');
+    const act = acts.body.items.find((a: any) => a.data.contact_id === contactId);
+    expect(act.data.status).toBe('Pianificata');
+    expect(act.data.activity_type).toBe('Chiamata');
+  });
+
+  it('"Non contattare più" marca il contatto e blocca le chiamate successive', async () => {
+    const outcome_id = await outcomeId('Non contattare più');
+    const ok = await as('rep1').post('/records/Calls', { data: { contact_id: contactId, outcome_id } });
+    expect(ok.status).toBe(201);
+    const worker = app.get(OutboxWorker);
+    while ((await worker.tick()) > 0);
+    const c = await as('rep1').get(`/records/Contacts/${contactId}`);
+    expect(c.body.data.do_not_call).toBe(true);
+    const again = await as('rep1').post('/records/Calls', { data: { contact_id: contactId, outcome_id: await outcomeId('Non interessato') } });
+    expect(again.status).toBe(400);
+  });
+
+  it('le vendite non possono modificare gli esiti', async () => {
+    const r = await as('rep1').post('/records/CallOutcomes', { data: { name: 'X', effect: 'Nessuno' } });
+    expect(r.status).toBe(403);
   });
 });
