@@ -404,3 +404,25 @@ label.inline { display: flex; align-items: center; gap: 8px; }
 .nav-sub-2 a { padding-left: 46px !important; font-size: 13px; }
 .ag-personal { background: repeating-linear-gradient(45deg, #6b7280, #6b7280 6px, #4b5563 6px, #4b5563 12px); }
 .ag-specs { list-style: none; margin: 4px 0 0; padding: 0; font-size: 11px; font-weight: 400; color: #4b5563; }
+
+/* Area TNC: barra orizzontale in alto */
+.tnc-shell { min-height: 100vh; background: var(--bg, #f4f6fa); }
+.tnc-top { display: flex; align-items: center; gap: 18px; padding: 8px 20px; background: #14213d; color: #fff; position: sticky; top: 0; z-index: 20; }
+.tnc-logo { background: #fff; border-radius: 6px; padding: 4px 10px; }
+.tnc-logo img { display: block; height: 30px; }
+.tnc-title { font-family: 'Bebas Neue', sans-serif; font-size: 20px; letter-spacing: .06em; color: #7ed957; white-space: nowrap; }
+.tnc-nav { display: flex; gap: 4px; flex: 1; }
+.tnc-menu { position: relative; }
+.tnc-menu > button { background: transparent; border: 0; color: #dfe6f3; font: inherit; font-weight: 600; padding: 9px 14px; border-radius: 6px; cursor: pointer; }
+.tnc-menu > button:hover, .tnc-menu.open > button { background: rgba(255,255,255,.12); }
+.tnc-menu.current > button { box-shadow: inset 0 -3px 0 #3fa535; }
+.tnc-drop { position: absolute; top: 100%; left: 0; min-width: 220px; background: #fff; border: 1px solid #d5dbe6; border-radius: 6px; box-shadow: 0 8px 24px rgba(0,0,0,.18); padding: 6px; display: flex; flex-direction: column; }
+.tnc-drop a { color: #1d2a44; padding: 8px 12px; border-radius: 4px; text-decoration: none; }
+.tnc-drop a:hover { background: #eef3ea; }
+.tnc-drop a.active { background: #e3f1dd; font-weight: 600; }
+.tnc-right { display: flex; align-items: center; gap: 14px; font-size: 13px; }
+.tnc-back { color: #cfe8c6; text-decoration: none; }
+.tnc-back:hover { text-decoration: underline; }
+.tnc-content { padding: 20px 28px; max-width: 1600px; margin: 0 auto; }
+.nav-tnc { border-left: 3px solid #3fa535; font-weight: 600; }
+@media print { .tnc-top { display: none !important; } }

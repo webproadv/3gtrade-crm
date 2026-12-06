@@ -6,6 +6,8 @@ import { MyActivities } from '../components/MyActivities';
 import { useSession } from '../session';
 import type { ListResult } from '../types';
 
+const TNC_MODULES = ['Calls', 'Zones', 'CallOperators', 'Agents', 'AgentSlots', 'CallScripts', 'MessageTemplates', 'CallOutcomes', 'CallSettings'];
+
 export function Home() {
   const { me, modules, module } = useSession();
   const [counts, setCounts] = useState<Record<string, number>>({});
@@ -36,7 +38,7 @@ export function Home() {
     <div>
       <h1>Buongiorno {me?.firstName}</h1>
       <div className="tiles">
-        {modules.map((m) => (
+        {modules.filter((m) => !TNC_MODULES.includes(m.name)).map((m) => (
           <Link key={m.name} to={`/m/${m.name}`} className="tile">
             <div className="tile-value">{counts[m.name] ?? '…'}</div>
             <div className="tile-label">{m.label}</div>
