@@ -19,14 +19,15 @@ export function CallCenter() {
   const [done, setDone] = useState('');
 
   const load = useCallback(async () => {
-    const [c, o] = await Promise.all([
-      api<ListResult>(`/records/Contacts${qs({ pageSize: 200 })}`),
-      api<ListResult>(`/records/CallOutcomes${qs({ pageSize: 100 })}`),
-    ]);
+    const o = await api<ListResult>(`/records/CallOutcomes${qs({ pageSize: 200 })}`);
+    const contacts: CrmRecord[] = [];
+    for (let page = 1; ; page++) {
+      const c = await api<ListResult>(`/records/Contacts${qs({ pageSize: 200, page })}`);
+      contacts.push(...c.items);
+      if (contacts.length >= c.total || c.items.length === 0) break;
+    }
     setQueue(
-      c.items.filter(
-        (r) => r.data.do_not_call !== true && r.data.phone_invalid !== true && (r.data.phone || r.data.mobile),
-      ),
+      contacts.filter((r) => r.data.do_not_call !== true && r.data.phone_invalid !== true && (r.data.phone || r.data.mobile)),
     );
     setOutcomes(o.items);
   }, []);
