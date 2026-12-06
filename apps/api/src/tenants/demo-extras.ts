@@ -184,11 +184,11 @@ export async function topUpDemoData(pool: Pool, tenantId: string): Promise<Recor
         }];
       });
       await fill('AgentSlots', (i) => {
-        const type = pick(['Appuntamento', 'Appuntamento', 'Trasferta', 'Affiancamento'], i);
+        const type = pick(['Appuntamento', 'Appuntamento', 'Trasferta', 'Affiancamento', 'Personale'], i);
         const monday = (new Date().getDay() + 6) % 7; // lunedì di questa settimana: gli impegni cadono nella settimana visibile
         const start = at(-monday + (i % 5), 9 + ((i * 2) % 8));
         return [owner(i), {
-          subject: type === 'Appuntamento' ? `Sopralluogo ${pick(LAST, i)}` : type, agent_id: pick(agents, i), slot_type: type, start,
+          subject: type === 'Appuntamento' ? `Sopralluogo ${pick(LAST, i)}` : type === 'Personale' ? 'Impegno personale' : type, agent_id: pick(agents, i), slot_type: type, start,
           end: new Date(new Date(start).getTime() + 3600000).toISOString(), city: pick(PLACES, i)[0],
           ...(type === 'Affiancamento' ? { pairing_open: i % 2 === 0 } : {}), lead_id: type === 'Appuntamento' ? pick(leads, i) : undefined,
         }];

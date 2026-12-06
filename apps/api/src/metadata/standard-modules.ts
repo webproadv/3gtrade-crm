@@ -91,7 +91,7 @@ const LEADS: StandardModule = {
   labelSingular: 'Lead',
   icon: 'user-plus',
   labelFields: ['first_name', 'last_name'],
-  sharing: 'public_read',
+  sharing: 'private',
   inheritPermissionsFrom: 'Contacts',
   fields: [
     { name: 'lead_number', label: 'Numero lead', type: 'text', block: LEAD.info, inList: true, options: { computed: true } },
@@ -675,7 +675,7 @@ export const STANDARD_MODULES: StandardModule[] = [
     fields: [
       { name: 'subject', label: 'Oggetto', type: 'text', block: 'Impegno', required: true, inList: true },
       { name: 'agent_id', label: 'Agente', type: 'relation', block: 'Impegno', required: true, inList: true, options: { module: 'Agents' } },
-      { name: 'slot_type', label: 'Tipo', type: 'picklist', block: 'Impegno', required: true, inList: true, options: { values: ['Appuntamento', 'Trasferta', 'Affiancamento'], default: 'Appuntamento' } },
+      { name: 'slot_type', label: 'Tipo', type: 'picklist', block: 'Impegno', required: true, inList: true, options: { values: ['Appuntamento', 'Trasferta', 'Affiancamento', 'Personale'], default: 'Appuntamento' } },
       { name: 'start', label: 'Inizio', type: 'datetime', block: 'Impegno', required: true, inList: true },
       { name: 'end', label: 'Fine', type: 'datetime', block: 'Impegno', required: true },
       { name: 'city', label: 'Città', type: 'text', block: 'Impegno', inList: true },

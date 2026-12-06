@@ -67,7 +67,7 @@ export class RecordsService {
 
   /** Condizione SQL di visibilità dei record per l'utente. */
   visibility(sec: SecurityContext, mod: ModuleDef, params: unknown[], alias = 'r'): string {
-    if (sec.isAdmin || mod.sharing !== 'private') return 'TRUE';
+    if (sec.isAdmin || mod.sharing !== 'private' || sec.modules[mod.name]?.viewAll) return 'TRUE';
     params.push(sec.visibleOwnerIds);
     return `${alias}.owner_id = ANY($${params.length}::uuid[])`;
   }
@@ -204,8 +204,8 @@ export class RecordsService {
   async get(tx: Tx, sec: SecurityContext, module: string, id: string) {
     const { mod, fields } = await this.context(tx, sec, module, 'view');
     const row = await this.load(tx, module, id);
-    if (!canAccessRecord(sec, mod.sharing, row.owner_id, 'read')) throw new ForbiddenException('Record non accessibile');
-    const writable = canAccessRecord(sec, mod.sharing, row.owner_id, 'write');
+    if (!canAccessRecord(sec, mod.sharing, row.owner_id, 'read', mod.name)) throw new ForbiddenException('Record non accessibile');
+    const writable = canAccessRecord(sec, mod.sharing, row.owner_id, 'write', mod.name);
     return {
       ...this.present(row, fields),
       refs: await this.refs(tx, [row], fields),
@@ -283,7 +283,7 @@ export class RecordsService {
     this.checkRules(module, data);
     await this.checkReferences(tx, fields, data);
     if (module === 'Calls') await checkCall(tx, data);
-    if (module === 'AgentSlots') await checkAgentSlot(tx, data);
+    if (module === 'AgentSlots') await checkAgentSlot(tx, data, { userId: sec.userId, privileged: sec.isAdmin || !!sec.modules.AgentSlots?.viewAll });
     const ownerId = body.ownerId ? await this.checkOwner(tx, body.ownerId) : sec.userId;
     const label = computeLabel(mod.labelFields, data);
 
@@ -335,7 +335,7 @@ export class RecordsService {
   async loadWritable(tx: Tx, sec: SecurityContext, module: string, id: string) {
     const { mod } = await this.context(tx, sec, module, 'edit');
     const row = await this.load(tx, module, id);
-    if (!canAccessRecord(sec, mod.sharing, row.owner_id, 'write')) throw new ForbiddenException('Record non modificabile');
+    if (!canAccessRecord(sec, mod.sharing, row.owner_id, 'write', mod.name)) throw new ForbiddenException('Record non modificabile');
     return { mod, row };
   }
 
@@ -365,7 +365,7 @@ export class RecordsService {
   ) {
     const { mod, fields } = await this.context(tx, sec, module, 'edit');
     const row = await this.load(tx, module, id);
-    if (!canAccessRecord(sec, mod.sharing, row.owner_id, 'write')) throw new ForbiddenException('Record non modificabile');
+    if (!canAccessRecord(sec, mod.sharing, row.owner_id, 'write', mod.name)) throw new ForbiddenException('Record non modificabile');
 
     const patch = validateRecordData(fields, body.data ?? {}, { isCreate: false, editable: this.editableSet(fields) });
     await this.checkReferences(tx, fields, patch);
@@ -411,7 +411,7 @@ export class RecordsService {
   async remove(tx: Tx, sec: SecurityContext, module: string, id: string) {
     const { mod } = await this.context(tx, sec, module, 'delete');
     const row = await this.load(tx, module, id);
-    if (!canAccessRecord(sec, mod.sharing, row.owner_id, 'write')) throw new ForbiddenException('Record non eliminabile');
+    if (!canAccessRecord(sec, mod.sharing, row.owner_id, 'write', mod.name)) throw new ForbiddenException('Record non eliminabile');
     await tx.query(`UPDATE records SET deleted_at = now() WHERE id = $1`, [id]);
     await this.history(tx, sec, id, 'delete', {});
     await enqueueEvent(tx, sec.tenantId, 'record.deleted', { module, recordId: id, userId: sec.userId, viaWorkflow: sec.viaWorkflow });

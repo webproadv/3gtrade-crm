@@ -83,20 +83,23 @@ export async function ensureCentralino(tx: Tx, tenantId: string): Promise<string
     const cc = CALLCENTER_MODULES.includes(m);
     const crm = CENTRALINO_CRM_MODULES.includes(m);
     await tx.query(
-      `INSERT INTO profile_module_permissions (tenant_id, profile_id, module, can_view, can_create, can_edit, can_delete)
-       VALUES ($1, $2, $3, $4, $5, $5, $6)`,
+      `INSERT INTO profile_module_permissions (tenant_id, profile_id, module, can_view, can_create, can_edit, can_delete, can_view_all)
+       VALUES ($1, $2, $3, $4, $5, $5, $6, $4)`,
       [tenantId, profileId, m, cc || crm, cc || crm, cc],
     );
   }
   // gli archivi (esiti, parametri, zone, operatori, script, messaggi, agenti) restano gestiti dall'amministratore
   for (const m of STANDARD_MODULES) if (CALLCENTER_MODULES.includes(m.name)) await restrictActions(tx, m, profileId);
-  // la coda lead è un elenco comune: il Centralino deve vederla tutta, non solo i lead assegnati a lui
-  await tx.query(`UPDATE modules SET sharing = 'public_read' WHERE name = 'Leads' AND sharing = 'private'`);
-  // le vendite non vedono la zona call center
+  // le vendite non vedono la zona call center, tranne l'agenda: ci inseriscono solo i propri slot personali
   await tx.query(
     `UPDATE profile_module_permissions SET can_view = false, can_create = false, can_edit = false, can_delete = false
       WHERE module = ANY($1) AND profile_id IN (SELECT id FROM profiles WHERE name = 'Vendite')`,
     [CALLCENTER_MODULES],
+  );
+  await tx.query(
+    `UPDATE profile_module_permissions
+        SET can_view = true, can_create = (module = 'AgentSlots'), can_edit = (module = 'AgentSlots'), can_delete = (module = 'AgentSlots')
+      WHERE module IN ('Agents', 'AgentSlots') AND profile_id IN (SELECT id FROM profiles WHERE name = 'Vendite')`,
   );
   const parent = (await tx.query(`SELECT id, path FROM roles WHERE parent_id IS NULL ORDER BY name LIMIT 1`)).rows[0];
   const roleId: string = (
@@ -104,6 +107,12 @@ export async function ensureCentralino(tx: Tx, tenantId: string): Promise<string
   ).rows[0].id;
   await tx.query(`UPDATE roles SET path = $2 WHERE id = $1`, [roleId, parent ? `${parent.path}::${roleId}` : roleId]);
   await tx.query(`INSERT INTO role_profiles (tenant_id, role_id, profile_id) VALUES ($1, $2, $3)`, [tenantId, roleId, profileId]);
+  // il responsabile vendite (manager) usa anche lui la parte TNC: il profilo si somma a quello delle vendite
+  await tx.query(
+    `INSERT INTO role_profiles (tenant_id, role_id, profile_id)
+     SELECT $1, id, $2 FROM roles WHERE name = 'Responsabile vendite' ON CONFLICT DO NOTHING`,
+    [tenantId, profileId],
+  );
   return roleId;
 }
 

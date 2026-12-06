@@ -400,3 +400,7 @@ label.inline { display: flex; align-items: center; gap: 8px; }
 .ag-aff-closed { background: #6b7280; }
 .ag-board th, .ag-board td { vertical-align: top; }
 @media print { .sidebar, .no-print, .ag-toolbar button, .cc-filters { display: none !important; } .shell { display: block; } }
+.nav-toggle-sub { font-weight: 500; padding: 6px 20px 6px 30px; font-size: 14px; }
+.nav-sub-2 a { padding-left: 46px !important; font-size: 13px; }
+.ag-personal { background: repeating-linear-gradient(45deg, #6b7280, #6b7280 6px, #4b5563 6px, #4b5563 12px); }
+.ag-specs { list-style: none; margin: 4px 0 0; padding: 0; font-size: 11px; font-weight: 400; color: #4b5563; }

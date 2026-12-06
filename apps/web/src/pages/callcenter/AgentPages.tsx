@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { api, qs } from '../../api';
 import type { CrmRecord, ListResult } from '../../types';
+import { useSession } from '../../session';
 import { dayKey, downloadCsv, loadAll } from './common';
 
 const DAYS = ['Dom', 'Lun', 'Mar', 'Mer', 'Gio', 'Ven', 'Sab'];
@@ -18,6 +19,9 @@ const addDays = (d: Date, n: number) => {
 };
 
 function useAgenda() {
+  const { me, module } = useSession();
+  const isTnc = !!module('Calls'); // centralino, manager, amministratore: vedono e prenotano tutte le agende
+  const [zones, setZones] = useState<CrmRecord[]>([]);
   const [agents, setAgents] = useState<CrmRecord[]>([]);
   const [slots, setSlots] = useState<CrmRecord[]>([]);
   const [settings, setSettings] = useState<CrmRecord | null>(null);
@@ -28,10 +32,11 @@ function useAgenda() {
       loadAll('AgentSlots'),
       api<ListResult>(`/records/CallSettings${qs({ pageSize: 1 })}`),
     ]);
-    setAgents(a.filter((x) => x.data.active !== false));
+    setAgents(a.filter((x) => x.data.active !== false && (isTnc || x.data.user_id === me?.id)));
+    setZones(await loadAll('Zones').catch(() => []));
     setSlots(s);
     setSettings(c.items[0] ?? null);
-  }, []);
+  }, [isTnc, me?.id]);
   useEffect(() => {
     reload().catch((e) => setError(e instanceof Error ? e.message : 'Errore di caricamento'));
   }, [reload]);
@@ -39,14 +44,15 @@ function useAgenda() {
     () => new Set(String(settings?.data.agenda_hidden_days ?? 'Dom').split(',').map((x) => x.trim().toLowerCase()).filter(Boolean)),
     [settings],
   );
-  return { agents, slots, settings, hidden, error, reload, setError };
+  return { agents, slots: slots.filter((x) => isTnc || agents.some((a) => a.id === x.data.agent_id)), settings, hidden, zones, isTnc, error, reload, setError };
 }
 
 const typeClass = (s: CrmRecord) =>
-  s.data.slot_type === 'Trasferta' ? 'ag-trasferta' : s.data.slot_type === 'Affiancamento' ? (s.data.pairing_open ? 'ag-aff-open' : 'ag-aff-closed') : 'ag-app';
+  s.data.slot_type === 'Personale' ? 'ag-personal' : s.data.slot_type === 'Trasferta' ? 'ag-trasferta' : s.data.slot_type === 'Affiancamento' ? (s.data.pairing_open ? 'ag-aff-open' : 'ag-aff-closed') : 'ag-app';
 
-function SlotForm({ agents, settings, onSaved }: { agents: CrmRecord[]; settings: CrmRecord | null; onSaved: () => void }) {
-  const [f, setF] = useState<Record<string, string>>({ slot_type: 'Appuntamento' });
+function SlotForm({ agents, settings, onSaved, isTnc }: { agents: CrmRecord[]; settings: CrmRecord | null; onSaved: () => void; isTnc: boolean }) {
+  const first = isTnc ? 'Appuntamento' : 'Personale';
+  const [f, setF] = useState<Record<string, string>>({ slot_type: first, ...(!isTnc && agents[0] ? { agent_id: agents[0].id } : {}) });
   const [error, setError] = useState('');
   const [errors, setErrors] = useState<Record<string, string>>({});
   const set = (k: string) => (e: { target: { value: string; type?: string; checked?: boolean } }) =>
@@ -77,7 +83,7 @@ function SlotForm({ agents, settings, onSaved }: { agents: CrmRecord[]; settings
     for (const k of Object.keys(data)) if (data[k] === undefined) delete data[k];
     try {
       await api('/records/AgentSlots', { method: 'POST', body: { data } });
-      setF({ slot_type: 'Appuntamento' });
+      setF({ slot_type: first, ...(!isTnc && agents[0] ? { agent_id: agents[0].id } : {}) });
       onSaved();
     } catch (e: any) {
       setErrors(e.errors ?? {});
@@ -86,7 +92,7 @@ function SlotForm({ agents, settings, onSaved }: { agents: CrmRecord[]; settings
   }
   return (
     <fieldset className="cc-filters">
-      <legend>Nuovo impegno</legend>
+      <legend>{isTnc ? 'Nuovo impegno / presa appuntamento' : 'Nuovo slot personale (il centralino non potrà prenotarvi)'}</legend>
       <label>Agente
         <select value={f.agent_id ?? ''} onChange={set('agent_id')}>
           <option value="">Seleziona..</option>
@@ -95,7 +101,9 @@ function SlotForm({ agents, settings, onSaved }: { agents: CrmRecord[]; settings
         {err('agent_id')}
       </label>
       <label>Tipo
-        <select value={f.slot_type} onChange={set('slot_type')}><option>Appuntamento</option><option>Trasferta</option><option>Affiancamento</option></select>
+        <select value={f.slot_type} onChange={set('slot_type')} disabled={!isTnc}>
+          {(isTnc ? ['Appuntamento', 'Trasferta', 'Affiancamento', 'Personale'] : ['Personale']).map((t) => <option key={t}>{t}</option>)}
+        </select>
       </label>
       <label>Oggetto<input value={f.subject ?? ''} onChange={set('subject')} /></label>
       <label>Inizio<input type="datetime-local" value={f.start ?? ''} onChange={set('start')} />{err('start')}</label>
@@ -113,7 +121,7 @@ function SlotForm({ agents, settings, onSaved }: { agents: CrmRecord[]; settings
 
 /** Calendario agenti: Mese / Settimana / Giorno / Lista, per agente. */
 export function AgentCalendar() {
-  const { agents, slots, settings, hidden, error, reload } = useAgenda();
+  const { agents, slots, settings, hidden, error, reload, isTnc } = useAgenda();
   const [agent, setAgent] = useState('');
   const [view, setView] = useState<'mese' | 'settimana' | 'giorno' | 'lista'>('settimana');
   const [cursor, setCursor] = useState(new Date());
@@ -134,7 +142,7 @@ export function AgentCalendar() {
   const dayHidden = (d: Date) => hidden.has(DAYS[d.getDay()].toLowerCase());
   const chip = (s: CrmRecord) => (
     <div key={s.id} className={`ag-chip ${typeClass(s)}`} title={String(s.data.notes ?? '')}>
-      {hhmm(s.data.start)}-{hhmm(s.data.end)} {s.label}
+      {hhmm(s.data.start)}-{hhmm(s.data.end)} {s.data.slot_type === 'Personale' ? 'Personale (non prenotabile)' : s.label}
       {!agent && ` · ${agentName(s.data.agent_id)}`}
       {s.data.city ? ` (${s.data.city})` : ''}
     </div>
@@ -153,7 +161,7 @@ export function AgentCalendar() {
 
   return (
     <div className="cc">
-      <h1>Calendario agenti</h1>
+      <h1>{isTnc ? 'Calendario agenti' : 'La mia agenda'}</h1>
       {error && <div className="error">{error}</div>}
       <div className="ag-toolbar">
         <select value={agent} onChange={(e) => setAgent(e.target.value)} aria-label="Agente">
@@ -195,14 +203,14 @@ export function AgentCalendar() {
           ))}
         </div>
       )}
-      <SlotForm agents={agents} settings={settings} onSaved={reload} />
+      <SlotForm agents={agents} settings={settings} onSaved={reload} isTnc={isTnc} />
     </div>
   );
 }
 
 /** Lavagna: matrice settimanale agenti × giorni, con orario di lavoro, appuntamenti, trasferte e affiancamenti. */
 export function AgentBoard() {
-  const { agents, slots, hidden, error, reload } = useAgenda();
+  const { agents, slots, settings, hidden, zones, isTnc, error, reload } = useAgenda();
   const [week, setWeek] = useState(startOfWeek(new Date()));
   const [type, setType] = useState('');
   const [city, setCity] = useState('');
@@ -244,12 +252,23 @@ export function AgentBoard() {
           {agents.length === 0 && <tr><td colSpan={days.length + 1} className="muted">Nessun agente: aggiungili da Archivi → Agenti.</td></tr>}
           {agents.map((a) => (
             <tr key={a.id}>
-              <th scope="row">{a.label}<div className="muted small">{String(a.data.work_start ?? '09:00')}-{String(a.data.work_end ?? '18:00')}</div></th>
+              <th scope="row">
+                {a.label}
+                <ul className="ag-specs">
+                  <li>Orario {String(a.data.work_start ?? '09:00')}-{String(a.data.work_end ?? '18:00')}</li>
+                  <li>Max appuntamenti/giorno: {Number(a.data.max_daily_appointments) || 'nessun limite'}</li>
+                  <li>Zona: {zones.find((z) => z.id === a.data.zone_id)?.label ?? '—'}</li>
+                  <li>Regioni: {((a.data.regions as string[]) ?? []).join(', ') || 'tutte'}</li>
+                  <li>Parte da: {String(a.data.start_city ?? '—')}</li>
+                  {a.data.agenda_read_only === true && <li className="error">Agenda in sola lettura</li>}
+                  {a.data.notes ? <li>Note: {String(a.data.notes)}</li> : null}
+                </ul>
+              </th>
               {days.map((d) => (
                 <td key={d.toISOString()}>
                   {cell(a.id, d).map((s) => (
                     <div key={s.id} className={`ag-chip ${typeClass(s)}`}>
-                      {hhmm(s.data.start)} {s.data.slot_type === 'Appuntamento' ? s.label : String(s.data.slot_type)}
+                      {hhmm(s.data.start)}-{hhmm(s.data.end)} {s.data.slot_type === 'Appuntamento' ? s.label : s.data.slot_type === 'Personale' ? 'Personale · non prenotabile' : String(s.data.slot_type)}
                       {s.data.slot_type === 'Affiancamento' ? (s.data.pairing_open ? ' · aperto' : ' · chiuso') : ''}
                       {s.data.city ? ` (${s.data.city})` : ''}
                     </div>
@@ -260,7 +279,12 @@ export function AgentBoard() {
           ))}
         </tbody>
       </table>
-      <p className="muted small">Legenda: verde = appuntamento, arancio = trasferta, azzurro = affiancamento aperto, grigio = affiancamento chiuso.</p>
+      <p className="muted small">
+        Regole di presa appuntamento (valgono per tutti gli agenti): durata minima {String(settings?.data.agenda_min_slot_minutes ?? 60)} min, prenotabile da {String(settings?.data.agenda_book_from_days ?? 0)} giorni,
+        giorni nascosti: {String(settings?.data.agenda_hidden_days ?? 'Dom')}. Non si prenota fuori dall’orario dell’agente, oltre il suo limite giornaliero, fuori dalle sue regioni, sopra altri impegni o sugli slot personali.
+      </p>
+      <p className="muted small">Legenda: verde = appuntamento, arancio = trasferta, azzurro = affiancamento aperto, grigio = affiancamento chiuso, rigato = slot personale del consulente (non prenotabile).</p>
+      {isTnc && <SlotForm agents={agents} settings={settings} onSaved={reload} isTnc={isTnc} />}
     </div>
   );
 }

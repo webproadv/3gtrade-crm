@@ -110,7 +110,7 @@ describe('autenticazione', () => {
   it('restituisce il profilo utente', async () => {
     const me = await as('rep1').get('/auth/me');
     expect(me.body).toMatchObject({ email: 'rep1@acme.test', isAdmin: false, role: 'Commerciale' });
-    expect(me.body.permissions.Accounts).toEqual({ view: true, create: true, edit: true, delete: false });
+    expect(me.body.permissions.Accounts).toMatchObject({ view: true, create: true, edit: true, delete: false });
   });
 
   it('blocca gli accessi dopo troppi tentativi falliti', async () => {
@@ -752,7 +752,7 @@ describe('call center', () => {
 
   it('la zona call center è del Centralino: le vendite non la vedono né la usano', async () => {
     const mods = (await as('rep1').get('/modules')).body.map((m: any) => m.name);
-    for (const n of ['Calls', 'CallOutcomes', 'CallSettings', 'Zones', 'CallOperators', 'CallScripts', 'MessageTemplates', 'Agents', 'AgentSlots'])
+    for (const n of ['Calls', 'CallOutcomes', 'CallSettings', 'Zones', 'CallOperators', 'CallScripts', 'MessageTemplates'])
       expect(mods).not.toContain(n);
     expect((await as('rep1').get('/records/Calls')).status).toBe(403);
     const ccMods = (await as('cc').get('/modules')).body.map((m: any) => m.name);
@@ -933,9 +933,9 @@ describe('viste salvate delle liste', () => {
     const search = await as('vAdmin').post('/list-views/query', { module: 'Leads', config, q: 'gam' });
     expect(search.body.total).toBe(1);
 
-    // i lead sono un elenco comune (serve al call center): il commerciale li vede anche attraverso la vista
+    // il commerciale vede solo i propri record anche attraverso la vista
     const rep2 = await as('v_rep2').post('/list-views/query', { module: 'Leads', config });
-    expect(rep2.body.total).toBe(3);
+    expect(rep2.body.total).toBe(0);
   });
 
   it('salva viste personali e pubbliche e ne controlla i permessi', async () => {
@@ -1282,6 +1282,48 @@ describe('call center: lead, agenda, dati di esempio', () => {
     expect((await slot('2030-03-01T14:00:00Z', '2030-03-01T15:00:00Z', 'Trasferta')).status).toBe(201);
     await admin.patch(`/records/Agents/${ag.body.id}`, { data: { agenda_read_only: true } });
     expect((await slot('2030-03-02T10:00:00Z', '2030-03-02T11:00:00Z')).status).toBe(400);
+  });
+
+  it('i commerciali vedono solo i propri lead, il centralino e il manager vedono tutto', async () => {
+    const mine = await as('rep1').post('/records/Leads', { data: { first_name: 'Solo', last_name: 'DiRep1', lead_status: 'Nuovo' } });
+    expect(mine.status).toBe(201);
+    expect((await as('rep2').get(`/records/Leads/${mine.body.id}`)).status).toBe(403);
+    expect((await as('rep2').get('/records/Leads?pageSize=200')).body.items.some((l: any) => l.id === mine.body.id)).toBe(false);
+    const seen = await as('cc').get('/records/Leads?pageSize=200');
+    expect(seen.body.items.some((l: any) => l.id === mine.body.id)).toBe(true);
+    expect((await as('cc').get(`/records/Leads/${mine.body.id}`)).status).toBe(200);
+    expect((await as('manager').get('/modules')).body.map((m: any) => m.name)).toEqual(expect.arrayContaining(['Calls', 'Agents']));
+  });
+
+  it('slot personale del consulente: il centralino non può prenotarvi; le specifiche dell\'agente delimitano la presa', async () => {
+    const rep = (await as('rep1').get('/auth/me')).body.id;
+    const ag = await as('admin').post('/records/Agents', {
+      data: { name: 'Consulente Uno', user_id: rep, work_start: '09:00', work_end: '18:00', regions: ['Lombardia'] },
+    });
+    expect(ag.status).toBe(201);
+    const book = (start: string, end: string, extra: Record<string, unknown> = {}) =>
+      as('cc').post('/records/AgentSlots', { data: { subject: 'App', agent_id: ag.body.id, slot_type: 'Appuntamento', start, end, ...extra } });
+    // il consulente inserisce uno slot personale (martedì 2030-04-02, 11:00-13:00 ora italiana)
+    const personal = (start: string, end: string, type = 'Personale') =>
+      as('rep1').post('/records/AgentSlots', { data: { subject: 'Personale', agent_id: ag.body.id, slot_type: type, start, end } });
+    expect((await personal('2030-04-02T09:00:00Z', '2030-04-02T11:00:00Z')).status).toBe(201);
+    expect((await personal('2030-04-03T09:00:00Z', '2030-04-03T10:00:00Z', 'Appuntamento')).status).toBe(400);
+    const clash = await book('2030-04-02T09:30:00Z', '2030-04-02T10:30:00Z');
+    expect(clash.status).toBe(400);
+    expect(JSON.stringify(clash.body)).toContain('slot personale');
+    expect((await book('2030-04-02T12:00:00Z', '2030-04-02T13:00:00Z')).status).toBe(201);
+    // fuori orario (20:00 ora italiana), domenica nascosta, fuori regione
+    expect((await book('2030-04-03T18:00:00Z', '2030-04-03T19:00:00Z')).status).toBe(400);
+    expect((await book('2030-04-07T09:00:00Z', '2030-04-07T10:00:00Z')).status).toBe(400);
+    const lead = await as('admin').post('/records/Leads', { data: { first_name: 'Fuori', last_name: 'Zona', lead_region: 'Sicilia' } });
+    expect((await book('2030-04-03T09:00:00Z', '2030-04-03T10:00:00Z', { lead_id: lead.body.id })).status).toBe(400);
+    expect((await book('2030-04-03T09:00:00Z', '2030-04-03T10:00:00Z')).status).toBe(201);
+    // anche l'appuntamento preso in chiamata rispetta la disponibilità dell'agenda
+    const ap = await outcomeId('Fissato appuntamento');
+    const l2 = await as('cc').post('/records/Leads', { data: { first_name: 'Da', last_name: 'Chiamare' } });
+    const tryCall = (at: string) => as('cc').post('/records/Calls', { data: { lead_id: l2.body.id, outcome_id: ap, agent_id: rep, appointment_at: at } });
+    expect((await tryCall('2030-04-02T09:30:00Z')).status).toBe(400);
+    expect((await tryCall('2030-04-04T09:00:00Z')).status).toBe(201);
   });
 
   it('i dati di esempio portano ogni modulo ad almeno 10 record', async () => {

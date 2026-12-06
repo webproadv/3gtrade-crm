@@ -6,14 +6,14 @@ describe('mergeModulePermissions', () => {
       { module: 'Accounts', can_view: true, can_create: false, can_edit: true, can_delete: false },
       { module: 'Accounts', can_view: true, can_create: true, can_edit: false, can_delete: false },
     ]);
-    expect(r.Accounts).toEqual({ view: true, create: true, edit: true, delete: false });
+    expect(r.Accounts).toMatchObject({ view: true, create: true, edit: true, delete: false });
   });
 
   it('senza view nessun altro permesso', () => {
     const r = mergeModulePermissions([
       { module: 'Accounts', can_view: false, can_create: true, can_edit: true, can_delete: true },
     ]);
-    expect(r.Accounts).toEqual({ view: false, create: false, edit: false, delete: false });
+    expect(r.Accounts).toMatchObject({ view: false, create: false, edit: false, delete: false });
   });
 });
 
