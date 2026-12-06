@@ -225,7 +225,6 @@ export const STANDARD_MODULES: StandardModule[] = [
     labelFields: ['name'],
     sharing: 'public_read',
     inheritPermissionsFrom: 'Accounts',
-    restrictedActions: ['create', 'edit', 'delete'],
     fields: [
       { name: 'name', label: 'Esito', type: 'text', block: 'Esito', required: true, inList: true },
       {
@@ -233,7 +232,6 @@ export const STANDARD_MODULES: StandardModule[] = [
         label: 'Effetto',
         type: 'picklist',
         block: 'Esito',
-        required: true,
         inList: true,
         options: {
           values: ['Nessuno', 'Richiamare', 'Appuntamento', 'Non contattare più', 'Numero errato'],
@@ -253,9 +251,9 @@ export const STANDARD_MODULES: StandardModule[] = [
     inheritPermissionsFrom: 'Activities',
     fields: [
       { name: 'subject', label: 'Oggetto', type: 'text', block: 'Chiamata', inList: true, options: { maxLength: 200 } },
-      { name: 'contact_id', label: 'Contatto', type: 'relation', block: 'Chiamata', required: true, inList: true, options: { module: 'Contacts' } },
+      { name: 'contact_id', label: 'Contatto', type: 'relation', block: 'Chiamata', inList: true, options: { module: 'Contacts' } },
       { name: 'account_id', label: 'Azienda', type: 'relation', block: 'Chiamata', inList: true, options: { module: 'Accounts' } },
-      { name: 'outcome_id', label: 'Esito', type: 'relation', block: 'Chiamata', required: true, inList: true, options: { module: 'CallOutcomes' } },
+      { name: 'outcome_id', label: 'Esito', type: 'relation', block: 'Chiamata', inList: true, options: { module: 'CallOutcomes' } },
       {
         name: 'direction',
         label: 'Direzione',

@@ -19,15 +19,14 @@ export function CallCenter() {
   const [done, setDone] = useState('');
 
   const load = useCallback(async () => {
-    const [c, o] = await Promise.all([
-      api<ListResult>(`/records/Contacts${qs({ pageSize: 200 })}`),
-      api<ListResult>(`/records/CallOutcomes${qs({ pageSize: 100 })}`),
-    ]);
-    setQueue(
-      c.items.filter(
-        (r) => r.data.do_not_call !== true && r.data.phone_invalid !== true && (r.data.phone || r.data.mobile),
-      ),
-    );
+    const o = await api<ListResult>(`/records/CallOutcomes${qs({ pageSize: 200 })}`);
+    const contacts: CrmRecord[] = [];
+    for (let page = 1; ; page++) {
+      const c = await api<ListResult>(`/records/Contacts${qs({ pageSize: 200, page })}`);
+      contacts.push(...c.items);
+      if (contacts.length >= c.total || c.items.length === 0) break;
+    }
+    setQueue(contacts.filter((r) => r.data.phone || r.data.mobile));
     setOutcomes(o.items);
   }, []);
 
@@ -63,7 +62,7 @@ export function CallCenter() {
             subject: `Chiamata a ${current.label}`,
             contact_id: current.id,
             ...(current.data.account_id ? { account_id: current.data.account_id } : {}),
-            outcome_id: outcomeId,
+            ...(outcomeId ? { outcome_id: outcomeId } : {}),
             direction: 'Uscita',
             call_start: started,
             duration_sec: Math.max(0, Math.round((Date.now() - new Date(started).getTime()) / 1000)),
@@ -89,7 +88,7 @@ export function CallCenter() {
     <div>
       <h1>Call center</h1>
       <p className="muted">
-        I contatti marcati “Non chiamare” o con numero errato non compaiono in coda. Ogni chiamata parte da te.
+        Ogni chiamata parte da te. I contatti marcati “Non chiamare” o con numero errato restano in coda con un avviso.
       </p>
       {done && <div className="card">{done}</div>}
       {error && <div className="error">{error}</div>}
@@ -104,6 +103,9 @@ export function CallCenter() {
                   {r.label}
                   <br />
                   <span className="muted small">{String(r.data.mobile || r.data.phone)}</span>
+                  {(r.data.do_not_call === true || r.data.phone_invalid === true) && (
+                    <span className="small"> ⚠ {r.data.do_not_call === true ? 'Non chiamare' : 'Numero errato'}</span>
+                  )}
                 </button>
               </li>
             ))}
@@ -124,7 +126,7 @@ export function CallCenter() {
               </p>
               <label>
                 Esito
-                <select value={outcomeId} onChange={(e) => setOutcomeId(e.target.value)} required>
+                <select value={outcomeId} onChange={(e) => setOutcomeId(e.target.value)}>
                   <option value="">Seleziona…</option>
                   {outcomes.map((o) => (
                     <option key={o.id} value={o.id}>
@@ -137,7 +139,7 @@ export function CallCenter() {
               {needsDate && (
                 <label>
                   Quando
-                  <input type="datetime-local" value={callbackAt} onChange={(e) => setCallbackAt(e.target.value)} required />
+                  <input type="datetime-local" value={callbackAt} onChange={(e) => setCallbackAt(e.target.value)} />
                 </label>
               )}
               {errors.callback_at && <div className="error">{errors.callback_at}</div>}
@@ -146,7 +148,7 @@ export function CallCenter() {
                 Note
                 <textarea value={notes} onChange={(e) => setNotes(e.target.value)} rows={4} />
               </label>
-              <button className="primary" type="submit" disabled={!outcomeId}>
+              <button className="primary" type="submit">
                 Registra esito
               </button>
             </form>

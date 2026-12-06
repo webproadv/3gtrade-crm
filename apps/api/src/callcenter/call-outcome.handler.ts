@@ -23,6 +23,7 @@ export class CallOutcomeHandler implements EventHandler {
     const call = (await tx.query(`SELECT owner_id, data FROM records WHERE id = $1 AND module = 'Calls'`, [recordId])).rows[0];
     if (!call) return;
     const d = call.data as Record<string, any>;
+    if (!d.outcome_id || !d.contact_id) return;
     const outcome = (await tx.query(`SELECT label, data FROM records WHERE id = $1`, [d.outcome_id])).rows[0];
     if (!outcome) return;
     const effect: string = outcome.data.effect;
@@ -34,7 +35,7 @@ export class CallOutcomeHandler implements EventHandler {
         activity_type: effect === 'Appuntamento' ? 'Appuntamento' : 'Chiamata',
         status: 'Pianificata',
         priority: 'Media',
-        start: d.callback_at,
+        start: d.callback_at ?? new Date(Date.now() + 24 * 3600 * 1000).toISOString(),
         contact_id: d.contact_id,
         ...(d.account_id ? { account_id: d.account_id } : {}),
         description: d.notes ?? '',
