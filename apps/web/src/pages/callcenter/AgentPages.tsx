@@ -30,7 +30,7 @@ function useAgenda() {
     const [a, s, c] = await Promise.all([
       loadAll('Agents'),
       loadAll('AgentSlots'),
-      api<ListResult>(`/records/CallSettings${qs({ pageSize: 1 })}`),
+      api<ListResult>(`/records/CallSettings${qs({ pageSize: 1 })}`).catch(() => ({ items: [] }) as unknown as ListResult),
     ]);
     setAgents(a.filter((x) => x.data.active !== false && (isTnc || x.data.user_id === me?.id)));
     setZones(await loadAll('Zones').catch(() => []));
