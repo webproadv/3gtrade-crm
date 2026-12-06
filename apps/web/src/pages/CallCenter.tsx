@@ -4,18 +4,7 @@ import { api, qs } from '../api';
 import { formatDate } from '../components/format';
 import { useSession } from '../session';
 import type { CrmRecord, ListResult } from '../types';
-
-async function loadAll(module: string, extra: Record<string, unknown> = {}) {
-  const items: CrmRecord[] = [];
-  for (let page = 1; ; page++) {
-    const r = await api<ListResult>(`/records/${module}${qs({ pageSize: 200, page, ...extra })}`);
-    items.push(...r.items);
-    if (items.length >= r.total || r.items.length === 0) break;
-  }
-  return items;
-}
-
-const when = (v: unknown) => (v ? new Date(String(v)).toLocaleString('it-IT', { dateStyle: 'short', timeStyle: 'short' }) : '');
+import { csv, loadAll, when } from './callcenter/common';
 
 function Table({ title, rows }: { title: string; rows: { id: string; cells: (string | JSX.Element)[] }[] }) {
   return (
@@ -56,33 +45,49 @@ function Table({ title, rows }: { title: string; rows: { id: string; cells: (str
   );
 }
 
-/** Dashboard operatore: stesse sezioni di TNC (statistiche di oggi, da richiamare, da effettuare, non rispondono). */
+/** Dashboard operatore: stesse sezioni di TNC (statistiche di oggi, da richiamare, da effettuare, non rispondono) e stessi filtri. */
+const EMPTY_FILTERS = { kind: '', type: '', city: '', province: '', region: '', from: '', to: '', product: '', campaign: '', source: '', note: '' };
+
 export function CallCenter() {
-  const { me } = useSession();
+  const { me, module } = useSession();
+  const [leads, setLeads] = useState<CrmRecord[]>([]);
   const [contacts, setContacts] = useState<CrmRecord[]>([]);
   const [calls, setCalls] = useState<CrmRecord[]>([]);
   const [planned, setPlanned] = useState<CrmRecord[]>([]);
   const [outcomes, setOutcomes] = useState<CrmRecord[]>([]);
+  const [operators, setOperators] = useState<CrmRecord[]>([]);
+  const [zones, setZones] = useState<CrmRecord[]>([]);
+  const [settings, setSettings] = useState<CrmRecord | null>(null);
+  const [filters, setFilters] = useState(EMPTY_FILTERS);
   const [error, setError] = useState('');
 
   const load = useCallback(async () => {
-    const [c, k, a, o] = await Promise.all([
+    const [l, c, k, a, o, op, z, s] = await Promise.all([
+      loadAll('Leads'),
       loadAll('Contacts'),
       loadAll('Calls'),
       loadAll('Activities'),
       loadAll('CallOutcomes'),
+      loadAll('CallOperators').catch(() => []),
+      loadAll('Zones').catch(() => []),
+      api<ListResult>(`/records/CallSettings${qs({ pageSize: 1 })}`),
     ]);
+    setLeads(l);
     setContacts(c);
     setCalls(k);
     setPlanned(a.filter((x) => x.data.activity_type === 'Chiamata' && x.data.status === 'Pianificata'));
     setOutcomes(o);
+    setOperators(op);
+    setZones(z);
+    setSettings(s.items[0] ?? null);
   }, []);
 
   useEffect(() => {
     load().catch((e) => setError(e instanceof Error ? e.message : 'Errore di caricamento'));
   }, [load]);
 
-  const byId = useMemo(() => new Map(contacts.map((c) => [c.id, c])), [contacts]);
+  const contactById = useMemo(() => new Map(contacts.map((c) => [c.id, c])), [contacts]);
+  const leadById = useMemo(() => new Map(leads.map((c) => [c.id, c])), [leads]);
   const effectOf = useMemo(() => new Map(outcomes.map((o) => [o.id, String(o.data.effect)])), [outcomes]);
   const today = new Date().toDateString();
   const todays = calls.filter((c) => c.data.call_start && new Date(String(c.data.call_start)).toDateString() === today);
@@ -90,28 +95,117 @@ export function CallCenter() {
   const avg = todays.length ? Math.round(todays.reduce((s, c) => s + Number(c.data.duration_sec ?? 0), 0) / todays.length) : 0;
   const hhmmss = new Date(avg * 1000).toISOString().slice(11, 19);
 
+  // operatore e modello zona: limitano i lead visibili come nell'archivio Operatori di TNC
+  const operator = operators.find((o) => o.data.user_id === me?.id);
+  const zone = zones.find((z) => z.id === operator?.data.zone_id);
+  const hotDays = Number(settings?.data.hot_lead_days ?? 3);
+  const arrival = (l: CrmRecord) => new Date(String(l.data.arrived_at ?? l.createdAt));
+  const isHot = (l: CrmRecord) => Date.now() - arrival(l).getTime() <= hotDays * 86400000;
+  const has = (set: Set<string>, v: unknown) => set.has(String(v ?? '').trim().toLowerCase());
+
+  const allowed = (l: CrmRecord) => {
+    const d = l.data;
+    if (operator) {
+      if (d.customer_type === 'B2B' && operator.data.can_see_b2b === false) return false;
+      if (d.customer_type !== 'B2B' && operator.data.can_see_b2c === false) return false;
+      const inc = (k: string) => csv(operator.data[k]);
+      const reg = new Set<string>([...((operator.data.included_regions as string[]) ?? [])].map((x) => x.toLowerCase()));
+      const exr = new Set<string>([...((operator.data.excluded_regions as string[]) ?? [])].map((x) => x.toLowerCase()));
+      if (reg.size && !has(reg, d.lead_region)) return false;
+      if (has(exr, d.lead_region)) return false;
+      for (const [field, key] of [['lead_source', 'sources'], ['product_interest', 'products'], ['campaign', 'campaigns']] as const) {
+        const i = inc(`included_${key}`);
+        const e = inc(`excluded_${key}`);
+        const val = (Array.isArray(d[field]) ? (d[field] as string[]).join(',') : String(d[field] ?? '')).toLowerCase();
+        if (i.size && ![...i].some((x) => val.includes(x))) return false;
+        if ([...e].some((x) => val.includes(x))) return false;
+      }
+    }
+    if (zone) {
+      const regs = new Set<string>(((zone.data.regions as string[]) ?? []).map((x) => x.toLowerCase()));
+      const provs = csv(zone.data.provinces);
+      const exProvs = csv(zone.data.excluded_provinces);
+      if (has(exProvs, d.lead_province)) return false;
+      if ((regs.size || provs.size) && !has(regs, d.lead_region) && !has(provs, d.lead_province)) return false;
+    }
+    return true;
+  };
+
+  const f = filters;
+  const text = (v: unknown) => String(Array.isArray(v) ? v.join(' ') : (v ?? '')).toLowerCase();
+  const passes = (l: CrmRecord) => {
+    const d = l.data;
+    if (!allowed(l)) return false;
+    if (f.kind === 'caldo' && !isHot(l)) return false;
+    if (f.kind === 'freddo' && isHot(l)) return false;
+    if (f.type && d.customer_type !== f.type) return false;
+    if (f.city && !text(d.lead_city).includes(f.city.toLowerCase())) return false;
+    if (f.province && !text(d.lead_province).includes(f.province.toLowerCase())) return false;
+    if (f.region && d.lead_region !== f.region) return false;
+    if (f.from && arrival(l) < new Date(f.from)) return false;
+    if (f.to && arrival(l) > new Date(`${f.to}T23:59:59`)) return false;
+    if (f.product && !text(d.product_interest).includes(f.product.toLowerCase())) return false;
+    if (f.campaign && !text(d.campaign).includes(f.campaign.toLowerCase())) return false;
+    if (f.source && !text(d.lead_source).includes(f.source.toLowerCase())) return false;
+    if (f.note && !text(`${d.description ?? ''} ${d.contact_notes ?? ''}`).includes(f.note.toLowerCase())) return false;
+    return true;
+  };
+
   const phoneOf = (c?: CrmRecord) => String(c?.data.mobile || c?.data.phone || '');
-  const callLink = (id: string) => (
-    <Link className="cc-call" to={`/callcenter/chiamata/${id}`}>
+  const callLink = (path: string) => (
+    <Link className="cc-call" to={path}>
       Chiama
     </Link>
   );
   const rowFor = (act: CrmRecord) => {
-    const c = byId.get(String(act.data.contact_id));
+    const lead = leadById.get(String(act.data.lead_id));
+    const c = lead ?? contactById.get(String(act.data.contact_id));
+    if (lead && !passes(lead)) return null;
+    const city = lead ? lead.data.lead_city : c?.data.mailing_city;
+    const path = lead ? `/callcenter/lead/${lead.id}` : c ? `/callcenter/chiamata/${c.id}` : '';
     return {
       id: act.id,
-      cells: [c?.label ?? '—', phoneOf(c), String(c?.data.mailing_city ?? ''), when(act.data.start), String(act.data.description ?? ''), c ? callLink(c.id) : ''],
+      cells: [c?.label ?? '—', phoneOf(c), String(city ?? ''), when(act.data.start), String(act.data.description ?? ''), path ? callLink(path) : ''],
     };
   };
-  const recall = planned.filter((a) => !String(a.data.subject).startsWith('Non risponde')).map(rowFor);
-  const noAnswer = planned.filter((a) => String(a.data.subject).startsWith('Non risponde')).map(rowFor);
-  const called = new Set(calls.map((c) => String(c.data.contact_id)));
-  const toCall = contacts
-    .filter((c) => phoneOf(c) && c.data.do_not_call !== true && c.data.phone_invalid !== true && !called.has(c.id))
-    .map((c) => ({
-      id: c.id,
-      cells: [c.label, phoneOf(c), String(c.data.mailing_city ?? ''), formatDate(c.createdAt), '', callLink(c.id)],
+  const rows = (list: CrmRecord[]) => list.map(rowFor).filter((r): r is NonNullable<typeof r> => !!r);
+  const recall = rows(planned.filter((a) => !String(a.data.subject).startsWith('Non risponde')));
+  const noAnswer = rows(planned.filter((a) => String(a.data.subject).startsWith('Non risponde')));
+  const called = new Set(calls.map((c) => String(c.data.lead_id)));
+  const toCall = leads
+    .filter(
+      (l) =>
+        phoneOf(l) &&
+        l.data.do_not_call !== true &&
+        l.data.phone_invalid !== true &&
+        l.data.lead_status !== 'Convertito' &&
+        l.data.lead_status !== 'Non qualificato' &&
+        !called.has(l.id) &&
+        passes(l),
+    )
+    .sort((a, b) => Number(isHot(b)) - Number(isHot(a)) || arrival(b).getTime() - arrival(a).getTime())
+    .map((l) => ({
+      id: l.id,
+      cells: [
+        `${l.label}${isHot(l) ? ' 🔥' : ''}`,
+        phoneOf(l),
+        String(l.data.lead_city ?? ''),
+        formatDate(arrival(l).toISOString()),
+        String(l.data.description ?? ''),
+        callLink(`/callcenter/lead/${l.id}`),
+      ],
     }));
+
+  const regions = module('Leads')?.fields.find((x) => x.name === 'lead_region')?.options.values ?? [];
+  const setF = (k: keyof typeof EMPTY_FILTERS) => (e: { target: { value: string } }) => setFilters((p) => ({ ...p, [k]: e.target.value }));
+
+  if (operators.length && operator && operator.data.enabled === false)
+    return (
+      <div className="cc">
+        <h1>Dashboard operatore</h1>
+        <div className="error">Il tuo utente è disabilitato come operatore call center.</div>
+      </div>
+    );
 
   return (
     <div className="cc">
@@ -136,8 +230,73 @@ export function CallCenter() {
         </div>
       </div>
       <p className="muted">
-        Operatore: {me?.firstName} {me?.lastName}. I contatti in blacklist o con numero errato non compaiono nelle liste.
+        Operatore: {me?.firstName} {me?.lastName}
+        {zone ? ` · zona ${zone.label}` : ''}. I lead in blacklist o con numero errato non compaiono nelle liste. Lead caldo = arrivato da al massimo {hotDays} giorni.{' '}
+        <Link to="/callcenter/nuovo-lead">Inserimento lead</Link>
       </p>
+      <fieldset className="cc-filters">
+        <legend>Filtri</legend>
+        <label>
+          Tipo lead
+          <select value={f.kind} onChange={setF('kind')}>
+            <option value="">Tutti</option>
+            <option value="caldo">Caldo</option>
+            <option value="freddo">Freddo</option>
+          </select>
+        </label>
+        <label>
+          B2C / B2B
+          <select value={f.type} onChange={setF('type')}>
+            <option value="">Tutti</option>
+            <option>B2C</option>
+            <option>B2B</option>
+          </select>
+        </label>
+        <label>
+          Città
+          <input value={f.city} onChange={setF('city')} />
+        </label>
+        <label>
+          Provincia
+          <input value={f.province} onChange={setF('province')} />
+        </label>
+        <label>
+          Regione
+          <select value={f.region} onChange={setF('region')}>
+            <option value="">Tutte</option>
+            {regions.map((r) => (
+              <option key={r}>{r}</option>
+            ))}
+          </select>
+        </label>
+        <label>
+          Arrivo dal
+          <input type="date" value={f.from} onChange={setF('from')} />
+        </label>
+        <label>
+          al
+          <input type="date" value={f.to} onChange={setF('to')} />
+        </label>
+        <label>
+          Prodotto
+          <input value={f.product} onChange={setF('product')} />
+        </label>
+        <label>
+          Campagna
+          <input value={f.campaign} onChange={setF('campaign')} />
+        </label>
+        <label>
+          Fonte
+          <input value={f.source} onChange={setF('source')} />
+        </label>
+        <label>
+          Note
+          <input value={f.note} onChange={setF('note')} />
+        </label>
+        <button type="button" onClick={() => setFilters(EMPTY_FILTERS)}>
+          Azzera filtri
+        </button>
+      </fieldset>
       <Table title="In evidenza da richiamare" rows={recall} />
       <Table title="Chiamate da effettuare" rows={toCall} />
       <Table title="In evidenza non rispondono" rows={noAnswer} />
@@ -146,10 +305,12 @@ export function CallCenter() {
 }
 
 /** Scheda di chiamata: i campi cambiano con l'esito come in TNC. */
-export function CallPage() {
+export function CallPage({ kind = 'Contacts' }: { kind?: 'Contacts' | 'Leads' }) {
   const nav = useNavigate();
   const id = location.pathname.split('/').pop() as string;
-  const { module } = useSession();
+  const fromNew = new URLSearchParams(location.search).has('nuovo');
+  const { module, me } = useSession();
+  const [templates, setTemplates] = useState<CrmRecord[]>([]);
   const [contact, setContact] = useState<CrmRecord | null>(null);
   const [outcomes, setOutcomes] = useState<CrmRecord[]>([]);
   const [users, setUsers] = useState<{ id: string; name: string }[]>([]);
@@ -163,18 +324,19 @@ export function CallPage() {
   useEffect(() => {
     (async () => {
       const [c, o, k, s] = await Promise.all([
-        api<CrmRecord>(`/records/Contacts/${id}`),
+        api<CrmRecord>(`/records/${kind}/${id}`),
         loadAll('CallOutcomes'),
         loadAll('Calls'),
         api<ListResult>(`/records/CallSettings${qs({ pageSize: 1 })}`),
       ]);
       setContact(c);
       setOutcomes(o);
-      setHistory(k.filter((x) => x.data.contact_id === id));
+      setHistory(k.filter((x) => (kind === 'Leads' ? x.data.lead_id : x.data.contact_id) === id));
+      setTemplates((await loadAll('MessageTemplates').catch(() => [])).filter((t) => t.data.active !== false));
       setSettings(s.items[0] ?? null);
       setUsers(await api<{ id: string; name: string }[]>('/users').catch(() => []));
     })().catch((e) => setError(e instanceof Error ? e.message : 'Errore di caricamento'));
-  }, [id, module]);
+  }, [id, module, kind]);
 
   const outcome = outcomes.find((o) => o.id === f.outcome_id);
   const effect = String(outcome?.data.effect ?? '');
@@ -188,7 +350,7 @@ export function CallPage() {
     setErrors({});
     const data: Record<string, unknown> = {
       subject: `Chiamata a ${contact?.label}`,
-      contact_id: id,
+      ...(kind === 'Leads' ? { lead_id: id, from_new_lead: fromNew || undefined } : { contact_id: id }),
       ...(contact?.data.account_id ? { account_id: contact.data.account_id } : {}),
       contact_type: f.contact_type,
       outcome_id: f.outcome_id,
@@ -216,6 +378,15 @@ export function CallPage() {
 
   if (!contact) return error ? <div className="error">{error}</div> : <div className="muted">Caricamento…</div>;
   const phone = String(contact.data.mobile || contact.data.phone || '');
+  const city = String((kind === 'Leads' ? contact.data.lead_city : contact.data.mailing_city) ?? '');
+  // bozze: il testo si prepara qui ma parte solo se l'operatore lo copia/invia; il RPO blocca SMS e chiamate promozionali
+  const rpoBlocked = contact.data.do_not_call === true;
+  const draftFor = (t: CrmRecord) =>
+    String(t.data.body ?? '')
+      .replace(/\{nome\}/g, String(contact.data.first_name ?? contact.label))
+      .replace(/\{cognome\}/g, String(contact.data.last_name ?? ''))
+      .replace(/\{agente\}/g, users.find((u) => u.id === f.agent_id)?.name ?? '')
+      .replace(/\{data\}/g, f.appointment_at ? new Date(f.appointment_at).toLocaleString('it-IT') : '');
   const row = (label: string, el: JSX.Element) => (
     <tr>
       <th scope="row">{label}</th>
@@ -240,7 +411,7 @@ export function CallPage() {
                 <option>B2B</option>
               </select>,
             )}
-            {row('Numero di telefono', <b>{phone} - {contact.label}{contact.data.mailing_city ? ` - ${contact.data.mailing_city}` : ''}</b>)}
+            {row('Numero di telefono', <b>{phone} - {contact.label}{city ? ` - ${city}` : ''}</b>)}
             {row('Chiamata iniziata il', <span>{startedAt.toLocaleString('it-IT')}</span>)}
             {row(
               'Esito della chiamata',
@@ -309,9 +480,30 @@ export function CallPage() {
         <aside className="cc-script">
           <h2>Script chiamata</h2>
           <p>{String(settings?.data.script ?? '')}</p>
+          {templates.length > 0 && (
+            <>
+              <h2>Bozze messaggio</h2>
+              <p className="muted small">Non partono da sole: copia il testo e invialo tu.{rpoBlocked ? ' Contatto in blacklist: nessun messaggio promozionale.' : ''}</p>
+              {!rpoBlocked &&
+                templates
+                  .filter((t) => !t.data.outcome_id || t.data.outcome_id === f.outcome_id)
+                  .map((t) => (
+                    <details key={t.id}>
+                      <summary>
+                        {String(t.data.channel)} · {t.label}
+                      </summary>
+                      <textarea readOnly rows={4} value={draftFor(t)} />
+                      <button type="button" onClick={() => navigator.clipboard?.writeText(draftFor(t))}>
+                        Copia
+                      </button>
+                    </details>
+                  ))}
+            </>
+          )}
         </aside>
       </div>
       <h2>Cronistoria Lead</h2>
+      {fromNew && <p className="muted">Lead appena inserito: la chiamata verrà registrata come “da inserimento lead”. Operatore: {me?.firstName} {me?.lastName}.</p>}
       <table className="table">
         <thead>
           <tr>

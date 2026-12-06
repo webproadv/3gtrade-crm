@@ -10,6 +10,7 @@ import { AppModule } from './app.module';
 import { loadConfig } from './config';
 import { assertRlsEnforced, migrate } from './db/migrator';
 import { DEMO_USERS, seedDemo } from './tenants/demo';
+import { topUpDemoData } from './tenants/demo-extras';
 import { ensureStandardModules, provisionFromEnv } from './tenants/provisioning';
 
 async function prepareDatabase(databaseUrl: string) {
@@ -24,8 +25,17 @@ async function prepareDatabase(databaseUrl: string) {
     const created = await provisionFromEnv(pool, process.env);
     if (created) Logger.log(`creata l'azienda "${created}" con il suo amministratore`, 'Init');
     // SEED_DEMO=true: al primo avvio crea l'azienda dimostrativa "demo"
-    if (process.env.SEED_DEMO === 'true' && (await seedDemo(pool, { password: process.env.SEED_PASSWORD }))) {
-      Logger.log(`creata l'azienda demo: ${DEMO_USERS.map(([e]) => e).join(', ')}`, 'Demo');
+    if (process.env.SEED_DEMO === 'true') {
+      if (await seedDemo(pool, { password: process.env.SEED_PASSWORD })) {
+        Logger.log(`creata l'azienda demo: ${DEMO_USERS.map(([e]) => e).join(', ')}`, 'Demo');
+      } else {
+        // azienda demo già esistente: ogni modulo viene riportato ad almeno 10 record di esempio (senza duplicare)
+        const demo = (await pool.query(`SELECT id FROM tenants WHERE slug = 'demo'`)).rows[0];
+        if (demo) {
+          const n = await topUpDemoData(pool, demo.id);
+          if (Object.keys(n).length) Logger.log(`dati di esempio aggiunti: ${JSON.stringify(n)}`, 'Demo');
+        }
+      }
     }
   } finally {
     await pool.end();

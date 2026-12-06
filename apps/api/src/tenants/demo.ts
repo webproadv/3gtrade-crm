@@ -6,6 +6,7 @@ import { Pool } from 'pg';
 import { computeLabel } from '../metadata/field-types';
 import { STANDARD_MODULES } from '../metadata/standard-modules';
 import { documentTotals, formatDocNumber, grandTotal, lineAmounts } from '../records/line-documents';
+import { topUpDemoData } from './demo-extras';
 import { provisionTenant } from './provisioning';
 
 export interface DemoOptions {
@@ -20,6 +21,8 @@ export const DEMO_USERS = [
   ['giulia.bianchi@3gtrade.local', 'responsabile vendite'],
   ['marco.rossi@3gtrade.local', 'commerciale'],
   ['luca.verdi@3gtrade.local', 'commerciale'],
+  ['centralino1@3gtrade.local', 'centralino (call center)'],
+  ['centralino2@3gtrade.local', 'centralino (call center)'],
 ] as const;
 
 /** Crea il tenant demo; restituisce false se esisteva già e non è stato ricreato. */
@@ -54,6 +57,8 @@ export async function seedDemo(pool: Pool, opts: DemoOptions = {}): Promise<bool
     const manager = await user('giulia.bianchi@3gtrade.local', 'Giulia', 'Bianchi', t.roles.salesManager);
     const rep1 = await user('marco.rossi@3gtrade.local', 'Marco', 'Rossi', t.roles.salesRep);
     const rep2 = await user('luca.verdi@3gtrade.local', 'Luca', 'Verdi', t.roles.salesRep);
+    await user('centralino1@3gtrade.local', 'Anna', 'Moretti', t.roles.centralino);
+    await user('centralino2@3gtrade.local', 'Roberto', 'Fabbri', t.roles.centralino);
 
     const labelFields = Object.fromEntries(STANDARD_MODULES.map((m) => [m.name, m.labelFields]));
     const rec = async (module: string, owner: string, data: Record<string, unknown>) => {
@@ -341,5 +346,6 @@ export async function seedDemo(pool: Pool, opts: DemoOptions = {}): Promise<bool
     client.release();
   }
 
+  await topUpDemoData(pool, t.tenantId);
   return true;
 }

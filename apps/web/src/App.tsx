@@ -7,6 +7,11 @@ import { AdminWorkflows } from './pages/admin/AdminWorkflows';
 import { WorkflowEditor } from './pages/admin/WorkflowEditor';
 import { Calendar } from './pages/Calendar';
 import { CallCenter, CallPage } from './pages/CallCenter';
+import { AgentBoard, AgentCalendar, BoardReport } from './pages/callcenter/AgentPages';
+import { NewLead } from './pages/callcenter/NewLead';
+import { CallReports } from './pages/callcenter/Reports';
+import { CallSummary } from './pages/callcenter/Summary';
+import { ZoneSearch } from './pages/callcenter/ZoneSearch';
 import { ChangePassword } from './pages/ChangePassword';
 import { Home } from './pages/Home';
 import { ListView } from './pages/ListView';
@@ -31,6 +36,14 @@ export function App() {
         <Route path="calendar" element={<Calendar />} />
         <Route path="callcenter" element={<CallCenter />} />
         <Route path="callcenter/chiamata/:id" element={<CallPage />} />
+        <Route path="callcenter/lead/:id" element={<CallPage kind="Leads" />} />
+        <Route path="callcenter/nuovo-lead" element={<NewLead />} />
+        <Route path="callcenter/riepilogo" element={<CallSummary />} />
+        <Route path="callcenter/report" element={<CallReports />} />
+        <Route path="callcenter/zone" element={<ZoneSearch />} />
+        <Route path="agenti/calendario" element={<AgentCalendar />} />
+        <Route path="agenti/lavagna" element={<AgentBoard />} />
+        <Route path="agenti/report-lavagna" element={<BoardReport />} />
         <Route path="password" element={<ChangePassword />} />
         <Route path="reports" element={<ReportsList />} />
         <Route path="reports/new" element={<ReportEditor />} />

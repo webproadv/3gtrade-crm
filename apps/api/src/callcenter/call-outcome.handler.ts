@@ -24,12 +24,13 @@ export class CallOutcomeHandler implements EventHandler {
     const call = (await tx.query(`SELECT owner_id, data FROM records WHERE id = $1 AND module = 'Calls'`, [recordId])).rows[0];
     if (!call) return;
     const d = call.data as Record<string, any>;
-    if (!d.outcome_id || !d.contact_id) return;
+    if (!d.outcome_id || (!d.contact_id && !d.lead_id)) return;
     const outcome = (await tx.query(`SELECT label, data FROM records WHERE id = $1`, [d.outcome_id])).rows[0];
     if (!outcome) return;
     const effect: string = outcome.data.effect;
-    const contact = (await tx.query(`SELECT label FROM records WHERE id = $1`, [d.contact_id])).rows[0];
-    const who = contact?.label ?? 'contatto';
+    const target = d.contact_id ?? d.lead_id;
+    const targetModule = d.contact_id ? 'Contacts' : 'Leads';
+    const who = (await tx.query(`SELECT label FROM records WHERE id = $1`, [target])).rows[0]?.label ?? 'contatto';
 
     const addActivity = async (subject: string, type: string, start: string, owner: string) => {
       const activity = {
@@ -38,7 +39,7 @@ export class CallOutcomeHandler implements EventHandler {
         status: 'Pianificata',
         priority: 'Media',
         start,
-        contact_id: d.contact_id,
+        ...(d.contact_id ? { contact_id: d.contact_id } : { lead_id: d.lead_id }),
         ...(d.account_id ? { account_id: d.account_id } : {}),
         description: [d.notes, d.backoffice_notes].filter(Boolean).join('\n'),
       };
@@ -50,6 +51,26 @@ export class CallOutcomeHandler implements EventHandler {
 
     if (effect === 'Appuntamento') {
       await addActivity(`Appuntamento: ${who}`, 'Appuntamento', d.appointment_at, d.agent_id ?? call.owner_id);
+      // se l'utente scelto è anche un agente dell'agenda, l'appuntamento compare in calendario e lavagna
+      const agent = (
+        await tx.query(`SELECT id, label FROM records WHERE module = 'Agents' AND deleted_at IS NULL AND data->>'user_id' = $1 LIMIT 1`, [d.agent_id])
+      ).rows[0];
+      if (agent) {
+        const start = new Date(d.appointment_at);
+        const slot = {
+          subject: `Appuntamento: ${who}`,
+          agent_id: agent.id,
+          slot_type: 'Appuntamento',
+          start: start.toISOString(),
+          end: new Date(start.getTime() + 3600 * 1000).toISOString(),
+          ...(d.lead_id ? { lead_id: d.lead_id } : {}),
+          call_id: recordId,
+        };
+        await tx.query(
+          `INSERT INTO records (tenant_id, module, label, owner_id, data, created_by) VALUES ($1, 'AgentSlots', $2, $3, $4, $5)`,
+          [event.tenantId, slot.subject, d.agent_id ?? call.owner_id, JSON.stringify(slot), userId ?? call.owner_id],
+        );
+      }
     } else if (effect === 'Richiamare') {
       await addActivity(`Richiamare: ${who}`, 'Chiamata', d.callback_at, call.owner_id);
     } else if (effect === 'Non risponde') {
@@ -57,10 +78,21 @@ export class CallOutcomeHandler implements EventHandler {
       const ms = ((Number(s.no_answer_days) || 0) * 24 + (Number.isFinite(Number(s.no_answer_hours)) ? Number(s.no_answer_hours) : 1)) * 3600 * 1000;
       await addActivity(`Non risponde: ${who}`, 'Chiamata', new Date(Date.now() + ms).toISOString(), call.owner_id);
     } else if (effect === 'Blacklist') {
-      await tx.query(`UPDATE records SET data = data || '{"do_not_call": true}'::jsonb, updated_at = now() WHERE id = $1`, [d.contact_id]);
+      await tx.query(`UPDATE records SET data = data || '{"do_not_call": true}'::jsonb, updated_at = now() WHERE id = $1`, [target]);
     }
     if (d.reason === 'Numero non valido') {
-      await tx.query(`UPDATE records SET data = data || '{"phone_invalid": true}'::jsonb, updated_at = now() WHERE id = $1`, [d.contact_id]);
+      await tx.query(`UPDATE records SET data = data || '{"phone_invalid": true}'::jsonb, updated_at = now() WHERE id = $1`, [target]);
+    }
+    if (targetModule === 'Leads') {
+      // lo stato del lead segue l'esito della chiamata (senza toccare i lead già convertiti)
+      const status =
+        effect === 'Appuntamento' ? 'Appuntamento fissato' : effect === 'Negativo' || effect === 'Blacklist' ? 'Non qualificato' : 'Contattato';
+      const patch: Record<string, unknown> = { lead_status: status, first_contact_date: new Date().toISOString().slice(0, 10) };
+      if (effect === 'Appuntamento') patch.appointment_date = d.appointment_at;
+      await tx.query(
+        `UPDATE records SET data = data || $2::jsonb, updated_at = now() WHERE id = $1 AND coalesce(data->>'lead_status','') <> 'Convertito'`,
+        [target, JSON.stringify(patch)],
+      );
     }
   }
 }

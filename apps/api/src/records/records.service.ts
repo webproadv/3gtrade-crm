@@ -1,7 +1,7 @@
 import { BadRequestException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import { Tx } from '../db/database.service';
 import { enqueueEvent } from '../events/outbox';
-import { checkCall } from '../callcenter/call-rules';
+import { checkAgentSlot, checkCall } from '../callcenter/call-rules';
 import {
   FieldDef,
   FieldValidationError,
@@ -283,6 +283,7 @@ export class RecordsService {
     this.checkRules(module, data);
     await this.checkReferences(tx, fields, data);
     if (module === 'Calls') await checkCall(tx, data);
+    if (module === 'AgentSlots') await checkAgentSlot(tx, data);
     const ownerId = body.ownerId ? await this.checkOwner(tx, body.ownerId) : sec.userId;
     const label = computeLabel(mod.labelFields, data);
 
