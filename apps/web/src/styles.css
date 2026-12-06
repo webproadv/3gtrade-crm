@@ -322,6 +322,25 @@ label.inline { display: flex; align-items: center; gap: 8px; }
   .print-doc { padding: 0; max-width: none; }
   @page { margin: 15mm; }
 }
+
+/* Call center: struttura come TNC, colori 3G Trade */
+.cc-stats { display: grid; grid-template-columns: repeat(4, 1fr); gap: 16px; margin-bottom: 12px; }
+.cc-stats div { background: #15803d; color: #fff; padding: 8px 12px; display: flex; justify-content: space-between; font-weight: 600; text-transform: uppercase; font-size: 13px; }
+.cc-box { margin-bottom: 20px; }
+.cc-box-head { display: flex; justify-content: space-between; align-items: baseline; }
+.cc-box-head h2 { margin: 8px 0; }
+.cc-call { background: #15803d; color: #fff; padding: 4px 10px; border-radius: 2px; }
+.cc-call:hover { background: #166534; text-decoration: none; }
+.cc-call-grid { display: grid; grid-template-columns: 2fr 1fr; gap: 0; margin-bottom: 24px; border: 1px solid var(--border); }
+.cc-form { width: 100%; border-collapse: collapse; }
+.cc-form thead th { background: #15803d; color: #fff; padding: 8px; text-align: center; }
+.cc-form tbody th { background: #f4f7f5; text-align: left; width: 220px; padding: 6px 10px; border-bottom: 1px solid var(--border); font-weight: 600; }
+.cc-form td { padding: 6px 10px; border-bottom: 1px solid var(--border); }
+.cc-form select, .cc-form input, .cc-form textarea { width: 100%; box-sizing: border-box; }
+.cc-form tfoot td { background: #f4f7f5; text-align: center; }
+.cc-script h2 { background: #15803d; color: #fff; margin: 0; padding: 8px; text-align: center; font-size: 16px; }
+.cc-script p { padding: 8px 12px; }
+@media (max-width: 800px) { .cc-stats, .cc-call-grid { grid-template-columns: 1fr; } }
 .toolbar.wrap { flex-wrap: wrap; }
 .card h3 { font-size: 14px; margin: 16px 0 8px; }
 .comments { list-style: none; padding: 0; margin: 0 0 12px; display: flex; flex-direction: column; gap: 10px; }

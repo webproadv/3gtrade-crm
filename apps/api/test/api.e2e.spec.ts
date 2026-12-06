@@ -216,6 +216,7 @@ describe('record e permessi', () => {
       'Contacts.account_id': 1,
       'Opportunities.account_id': 1,
       'Activities.account_id': 0,
+      'Calls.account_id': 0,
       'SalesOrders.account_id': 0,
     });
 
@@ -717,6 +718,71 @@ describe('PDA e prodotti', () => {
       config: { columns: ['order_number', 'grand_total'], groupBy: { field: 'status' }, totals: [{ field: 'grand_total', fn: 'sum' }] },
     });
     expect(r.body.totals).toEqual({ count: 2, 'sum:grand_total': 68.6 });
+  });
+});
+
+describe('call center', () => {
+  let contactId: string;
+  let agentId: string;
+  const outcomeId = async (name: string) => {
+    const r = await as('admin').get('/records/CallOutcomes?pageSize=50');
+    return r.body.items.find((o: any) => o.data.name === name).id as string;
+  };
+  const drain = async () => {
+    const worker = app.get(OutboxWorker);
+    while ((await worker.tick()) > 0);
+  };
+
+  it('crea esiti e parametri come TNC', async () => {
+    const r = await as('admin').get('/records/CallOutcomes?pageSize=50');
+    expect(r.body.items.map((o: any) => o.data.name).sort()).toEqual([
+      'Appuntamento già preso', 'Appuntamento telefonico', 'Appuntamento video call', 'Appuntamento web', 'Blacklist',
+      'Fissato appuntamento', 'Ha risposto, da richiamare', 'Nega la richiesta', 'Non idoneo', 'Non interessato', 'Non risponde', 'Segnalazione',
+    ]);
+    const s = await as('admin').get('/records/CallSettings');
+    expect(s.body.items[0].data.no_answer_hours).toBe(1);
+    const c = await as('rep1').post('/records/Contacts', { data: { last_name: 'Bianchi', phone: '+39 051 123456' } });
+    expect(c.status).toBe(201);
+    contactId = c.body.id;
+    agentId = (await as('rep1').get('/auth/me')).body.id;
+  });
+
+  it('applica i controlli per esito', async () => {
+    const app_ = await outcomeId('Fissato appuntamento');
+    expect((await as('rep1').post('/records/Calls', { data: { contact_id: contactId, outcome_id: app_ } })).status).toBe(400);
+    const ok = await as('rep1').post('/records/Calls', {
+      data: { contact_id: contactId, outcome_id: app_, agent_id: agentId, appointment_at: '2030-01-15T10:00:00Z' },
+    });
+    expect(ok.status).toBe(201);
+    expect((await as('rep1').post('/records/Calls', { data: { contact_id: contactId, outcome_id: await outcomeId('Ha risposto, da richiamare') } })).status).toBe(400);
+    expect((await as('rep1').post('/records/Calls', { data: { contact_id: contactId, outcome_id: await outcomeId('Non idoneo') } })).status).toBe(400);
+    const idoneo = await as('rep1').post('/records/Calls', { data: { contact_id: contactId, outcome_id: await outcomeId('Non idoneo'), reason: 'Fuori zona' } });
+    expect(idoneo.status).toBe(201);
+    await drain();
+    const acts = await as('rep1').get('/records/Activities?pageSize=100');
+    expect(acts.body.items.some((a: any) => a.data.activity_type === 'Appuntamento' && a.data.contact_id === contactId)).toBe(true);
+  });
+
+  it('"Non risponde" pianifica il richiamo dopo il tempo dei parametri', async () => {
+    const before = Date.now();
+    expect((await as('rep1').post('/records/Calls', { data: { contact_id: contactId, outcome_id: await outcomeId('Non risponde') } })).status).toBe(201);
+    await drain();
+    const acts = await as('rep1').get('/records/Activities?pageSize=100');
+    const a = acts.body.items.find((x: any) => String(x.data.subject).startsWith('Non risponde'));
+    const delta = new Date(a.data.start).getTime() - before;
+    expect(delta).toBeGreaterThan(3500 * 1000);
+    expect(delta).toBeLessThan(3700 * 1000);
+  });
+
+  it('Blacklist marca il contatto e blocca le chiamate successive', async () => {
+    expect((await as('rep1').post('/records/Calls', { data: { contact_id: contactId, outcome_id: await outcomeId('Blacklist') } })).status).toBe(201);
+    await drain();
+    expect((await as('rep1').get(`/records/Contacts/${contactId}`)).body.data.do_not_call).toBe(true);
+    expect((await as('rep1').post('/records/Calls', { data: { contact_id: contactId, outcome_id: await outcomeId('Non interessato') } })).status).toBe(400);
+  });
+
+  it('le vendite non possono modificare gli esiti', async () => {
+    expect((await as('rep1').post('/records/CallOutcomes', { data: { name: 'X', effect: 'Negativo' } })).status).toBe(403);
   });
 });
 
