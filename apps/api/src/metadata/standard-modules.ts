@@ -40,6 +40,8 @@ const address = (prefix: string, block: string): StandardField[] => [
   { name: `${prefix}_country`, label: 'Nazione', type: 'text', block },
 ];
 
+export const ITALIAN_REGIONS = ['Abruzzo','Basilicata','Calabria','Campania','Emilia-Romagna','Friuli-Venezia Giulia','Lazio','Liguria','Lombardia','Marche','Molise','Piemonte','Puglia','Sardegna','Sicilia','Toscana','Trentino-Alto Adige','Umbria',"Valle d'Aosta",'Veneto'];
+
 const PRODUCT_CATEGORIES = ['Fotovoltaico', 'Accumulo', 'Pompa di calore', 'Climatizzazione', 'Infissi', 'Luce', 'Gas', 'Altro'];
 const INDUSTRIES = ['Commercio', 'Manifattura', 'Servizi', 'Edilizia', 'Energia', 'Tecnologia', 'Trasporti', 'Pubblica amministrazione', 'Altro'];
 
@@ -105,6 +107,11 @@ const LEADS: StandardModule = {
     },
     { name: 'email', label: 'Email', type: 'email', block: LEAD.info, inList: true },
     { name: 'phone', label: 'Telefono', type: 'phone', block: LEAD.info, inList: true },
+    { name: 'do_not_call', label: 'Non chiamare (blacklist)', type: 'boolean', block: LEAD.info },
+    { name: 'phone_invalid', label: 'Numero non valido', type: 'boolean', block: LEAD.info },
+    { name: 'campaign', label: 'Campagna', type: 'text', block: LEAD.info },
+    { name: 'commercial_lever', label: 'Leva commerciale', type: 'text', block: LEAD.info },
+    { name: 'arrived_at', label: 'Arrivo lead', type: 'datetime', block: LEAD.info },
     { name: 'mobile', label: 'Cellulare', type: 'phone', block: LEAD.info },
     {
       name: 'lead_status',
@@ -201,6 +208,7 @@ const LEADS: StandardModule = {
     { name: 'annual_revenue', label: 'Fatturato annuo', type: 'currency', block: LEAD.company },
 
     ...address('lead', 'Indirizzo'),
+    { name: 'lead_region', label: 'Regione', type: 'picklist', block: 'Indirizzo', inList: false, options: { values: ITALIAN_REGIONS } },
     { name: 'description', label: 'Descrizione', type: 'textarea', block: 'Descrizione' },
 
     { name: 'converted_at', label: 'Convertito il', type: 'datetime', block: LEAD.conversion, options: { computed: true } },
@@ -227,6 +235,12 @@ const LEADS: StandardModule = {
     },
   ],
 };
+
+/** Moduli della zona "Call center" (funzioni TNC): visibili al profilo Centralino e all'amministratore, non alle vendite. */
+export const CALLCENTER_MODULES = ['Calls', 'CallOutcomes', 'CallSettings', 'Zones', 'CallOperators', 'CallScripts', 'MessageTemplates', 'Agents', 'AgentSlots'];
+
+/** Moduli del CRM che il Centralino usa insieme al call center: vede e modifica, non elimina. */
+export const CENTRALINO_CRM_MODULES = ['Leads', 'Contacts', 'Accounts', 'Activities'];
 
 /** Moduli standard creati per ogni nuovo tenant. */
 export const STANDARD_MODULES: StandardModule[] = [
@@ -476,6 +490,7 @@ export const STANDARD_MODULES: StandardModule[] = [
     restrictedActions: ['create', 'edit', 'delete'],
     fields: [
       { name: 'name', label: 'Esito', type: 'text', block: 'Esito', required: true, inList: true },
+      { name: 'code', label: 'Sigla', type: 'text', block: 'Esito', inList: true, options: { maxLength: 8 } },
       {
         name: 'effect',
         label: 'Comportamento',
@@ -506,6 +521,11 @@ export const STANDARD_MODULES: StandardModule[] = [
       { name: 'script', label: 'Script chiamata', type: 'textarea', block: 'Script chiamata' },
       { name: 'rpo_check_days', label: 'Controlla contatto RPO ogni (giorni, 0 = mai)', type: 'integer', block: 'RPO - Registro pubblico delle opposizioni', options: { default: 0 } },
       { name: 'rpo_lead_days', label: 'Contattare lead entro (giorni) anche se iscritto al RPO', type: 'integer', block: 'RPO - Registro pubblico delle opposizioni', options: { default: 0 } },
+      { name: 'agenda_hidden_days', label: 'Calendario agenti: giorni nascosti (es. Sab, Dom)', type: 'text', block: 'Calendario agenti', options: { default: 'Dom' } },
+      { name: 'agenda_start_hour', label: 'Calendario agenti: prima ora visibile', type: 'integer', block: 'Calendario agenti', options: { default: 8 } },
+      { name: 'agenda_end_hour', label: 'Calendario agenti: ultima ora visibile', type: 'integer', block: 'Calendario agenti', options: { default: 20 } },
+      { name: 'agenda_book_from_days', label: 'Calendario agenti: prenotabile da N giorni', type: 'integer', block: 'Calendario agenti', options: { default: 0 } },
+      { name: 'agenda_min_slot_minutes', label: 'Calendario agenti: durata minima appuntamento (minuti)', type: 'integer', block: 'Calendario agenti', options: { default: 60 } },
       { name: 'shifts', label: 'Orario call center (testo)', type: 'textarea', block: 'Orario', options: { default: 'Lun-Ven 09:00-13:00 e 14:00-18:00; Sab 09:00-13:00' } },
     ],
   },
@@ -519,8 +539,10 @@ export const STANDARD_MODULES: StandardModule[] = [
     inheritPermissionsFrom: 'Activities',
     fields: [
       { name: 'subject', label: 'Oggetto', type: 'text', block: 'Chiamata', inList: true, options: { maxLength: 200 } },
-      { name: 'contact_id', label: 'Contatto', type: 'relation', block: 'Chiamata', required: true, inList: true, options: { module: 'Contacts' } },
+      { name: 'contact_id', label: 'Contatto', type: 'relation', block: 'Chiamata', inList: true, options: { module: 'Contacts' } },
+      { name: 'lead_id', label: 'Lead', type: 'relation', block: 'Chiamata', inList: true, options: { module: 'Leads' } },
       { name: 'account_id', label: 'Azienda', type: 'relation', block: 'Chiamata', inList: true, options: { module: 'Accounts' } },
+      { name: 'from_new_lead', label: 'Da inserimento lead', type: 'boolean', block: 'Chiamata' },
       { name: 'contact_type', label: 'Tipo contatto', type: 'picklist', block: 'Chiamata', options: { values: ['B2C', 'B2B'], default: 'B2C' } },
       { name: 'outcome_id', label: 'Esito', type: 'relation', block: 'Chiamata', required: true, inList: true, options: { module: 'CallOutcomes' } },
       { name: 'reason', label: 'Motivazione', type: 'picklist', block: 'Chiamata', options: { values: ['Abitazione non conforme', 'Avvolgibili', 'Azienda non idonea', 'Casa in ristrutturazione', 'Casa non di proprietà', 'Cerca lavoro', 'Condominio', 'Fuori zona', 'Mai risposto', 'Non finanziabile', 'No requisiti bando', 'Numero doppio', 'Numero non valido', 'Sopra limiti di età', 'Sopra piano massimo', 'Spesa bollette bassa', 'Sotto numero min.', 'Vuole cessione', 'Vuole fotovoltaico da balcone', 'Vuole solo merce', 'Non interessato a nessuna proposta', 'Solo utenze', 'Vuole solo info', 'Vuole solo prezzo', 'Prezzo elevato'] } },
@@ -534,6 +556,133 @@ export const STANDARD_MODULES: StandardModule[] = [
       { name: 'call_agent_first', label: 'Chiamare prima agente', type: 'boolean', block: 'Appuntamento' },
       { name: 'backoffice_notes', label: 'Note backoffice', type: 'textarea', block: 'Note' },
       { name: 'notes', label: 'Note chiamata', type: 'textarea', block: 'Note' },
+    ],
+  },
+  {
+    name: 'Zones',
+    label: 'Modelli zone',
+    labelSingular: 'Modello zona',
+    icon: 'map',
+    labelFields: ['name'],
+    sharing: 'public_read',
+    inheritPermissionsFrom: 'Accounts',
+    restrictedActions: ['create', 'edit', 'delete'],
+    fields: [
+      { name: 'name', label: 'Nome zona', type: 'text', block: 'Zona', required: true, inList: true },
+      { name: 'description', label: 'Descrizione', type: 'text', block: 'Zona', inList: true },
+      { name: 'outbound_prefix', label: 'Prefisso outbound', type: 'text', block: 'Zona' },
+      { name: 'regions', label: 'Regioni', type: 'multipicklist', block: 'Zona', options: { values: ITALIAN_REGIONS } },
+      { name: 'provinces', label: 'Province (sigle separate da virgola)', type: 'text', block: 'Zona' },
+      { name: 'excluded_provinces', label: 'Province escluse (sigle)', type: 'text', block: 'Zona' },
+    ],
+  },
+  {
+    name: 'CallOperators',
+    label: 'Operatori call center',
+    labelSingular: 'Operatore call center',
+    icon: 'headset',
+    labelFields: ['name'],
+    sharing: 'public_read',
+    inheritPermissionsFrom: 'Accounts',
+    restrictedActions: ['create', 'edit', 'delete'],
+    fields: [
+      { name: 'name', label: 'Operatore', type: 'text', block: 'Operatore', required: true, inList: true },
+      { name: 'user_id', label: 'Utente', type: 'user', block: 'Operatore', inList: true },
+      { name: 'badge', label: 'Badge', type: 'text', block: 'Operatore', inList: true },
+      { name: 'zone_id', label: 'Modello zona', type: 'relation', block: 'Operatore', inList: true, options: { module: 'Zones' } },
+      { name: 'enabled', label: 'Abilitato', type: 'boolean', block: 'Operatore', inList: true, options: { default: true } },
+      { name: 'can_see_b2b', label: 'Vede lead B2B', type: 'boolean', block: 'Operatore', options: { default: true } },
+      { name: 'can_see_b2c', label: 'Vede lead B2C', type: 'boolean', block: 'Operatore', options: { default: true } },
+      { name: 'included_regions', label: 'Regioni incluse', type: 'multipicklist', block: 'Filtri', options: { values: ITALIAN_REGIONS } },
+      { name: 'excluded_regions', label: 'Regioni escluse', type: 'multipicklist', block: 'Filtri', options: { values: ITALIAN_REGIONS } },
+      { name: 'included_sources', label: 'Fonti incluse (testo, separate da virgola)', type: 'text', block: 'Filtri' },
+      { name: 'excluded_sources', label: 'Fonti escluse (testo)', type: 'text', block: 'Filtri' },
+      { name: 'included_products', label: 'Prodotti inclusi (testo)', type: 'text', block: 'Filtri' },
+      { name: 'excluded_products', label: 'Prodotti esclusi (testo)', type: 'text', block: 'Filtri' },
+      { name: 'included_campaigns', label: 'Campagne incluse (testo)', type: 'text', block: 'Filtri' },
+      { name: 'excluded_campaigns', label: 'Campagne escluse (testo)', type: 'text', block: 'Filtri' },
+    ],
+  },
+  {
+    name: 'CallScripts',
+    label: 'Script chiamata',
+    labelSingular: 'Script chiamata',
+    icon: 'file-text',
+    labelFields: ['name'],
+    sharing: 'public_read',
+    inheritPermissionsFrom: 'Accounts',
+    restrictedActions: ['create', 'edit', 'delete'],
+    fields: [
+      { name: 'name', label: 'Nome', type: 'text', block: 'Script', required: true, inList: true },
+      { name: 'script_type', label: 'Tipo', type: 'picklist', block: 'Script', inList: true, options: { values: ['B2C', 'B2B', 'Richiamo', 'Generale'], default: 'Generale' } },
+      { name: 'description', label: 'Descrizione', type: 'textarea', block: 'Script' },
+      { name: 'active', label: 'Attivo', type: 'boolean', block: 'Script', inList: true, options: { default: true } },
+    ],
+  },
+  {
+    name: 'MessageTemplates',
+    label: 'Messaggistica',
+    labelSingular: 'Modello di messaggio',
+    icon: 'message-square',
+    labelFields: ['name'],
+    sharing: 'public_read',
+    inheritPermissionsFrom: 'Accounts',
+    restrictedActions: ['create', 'edit', 'delete'],
+    fields: [
+      { name: 'name', label: 'Nome modello', type: 'text', block: 'Modello', required: true, inList: true },
+      { name: 'channel', label: 'Canale', type: 'picklist', block: 'Modello', required: true, inList: true, options: { values: ['SMS', 'WhatsApp', 'Email'], default: 'SMS' } },
+      { name: 'outcome_id', label: 'Esito collegato', type: 'relation', block: 'Modello', inList: true, options: { module: 'CallOutcomes' } },
+      { name: 'subject', label: 'Oggetto (email)', type: 'text', block: 'Modello' },
+      { name: 'body', label: 'Testo (usa {nome}, {cognome}, {agente}, {data})', type: 'textarea', block: 'Modello', required: true },
+      { name: 'applies_rpo', label: 'Rispetta il Registro delle opposizioni', type: 'boolean', block: 'Regole', options: { default: true } },
+      { name: 'cadence_days', label: 'Intervallo tra invii (giorni, 0 = nessuno)', type: 'integer', block: 'Regole', options: { default: 0 } },
+      { name: 'excluded_outcomes', label: 'Esiti esclusi (testo)', type: 'text', block: 'Regole' },
+      { name: 'active', label: 'Attivo', type: 'boolean', block: 'Regole', inList: true, options: { default: true } },
+    ],
+  },
+  {
+    name: 'Agents',
+    label: 'Agenti',
+    labelSingular: 'Agente',
+    icon: 'user-check',
+    labelFields: ['name'],
+    sharing: 'public_read',
+    inheritPermissionsFrom: 'Accounts',
+    restrictedActions: ['create', 'edit', 'delete'],
+    fields: [
+      { name: 'name', label: 'Agente', type: 'text', block: 'Agente', required: true, inList: true },
+      { name: 'user_id', label: 'Utente', type: 'user', block: 'Agente', inList: true },
+      { name: 'phone', label: 'Telefono', type: 'phone', block: 'Agente', inList: true },
+      { name: 'start_city', label: 'Città di partenza', type: 'text', block: 'Agente', inList: true },
+      { name: 'regions', label: 'Regioni operative', type: 'multipicklist', block: 'Agente', options: { values: ITALIAN_REGIONS } },
+      { name: 'zone_id', label: 'Zona operativa', type: 'relation', block: 'Agente', options: { module: 'Zones' } },
+      { name: 'active', label: 'Attivo', type: 'boolean', block: 'Agente', inList: true, options: { default: true } },
+      { name: 'work_start', label: 'Inizio giornata (HH:MM)', type: 'text', block: 'Orario', options: { default: '09:00' } },
+      { name: 'work_end', label: 'Fine giornata (HH:MM)', type: 'text', block: 'Orario', options: { default: '18:00' } },
+      { name: 'max_daily_appointments', label: 'Appuntamenti massimi al giorno (0 = nessun limite)', type: 'integer', block: 'Orario', options: { default: 0 } },
+      { name: 'agenda_read_only', label: 'Agenda in sola lettura', type: 'boolean', block: 'Orario' },
+      { name: 'notes', label: 'Note', type: 'textarea', block: 'Note' },
+    ],
+  },
+  {
+    name: 'AgentSlots',
+    label: 'Agenda agenti',
+    labelSingular: 'Impegno agente',
+    icon: 'calendar',
+    labelFields: ['subject'],
+    sharing: 'public_read',
+    inheritPermissionsFrom: 'Activities',
+    fields: [
+      { name: 'subject', label: 'Oggetto', type: 'text', block: 'Impegno', required: true, inList: true },
+      { name: 'agent_id', label: 'Agente', type: 'relation', block: 'Impegno', required: true, inList: true, options: { module: 'Agents' } },
+      { name: 'slot_type', label: 'Tipo', type: 'picklist', block: 'Impegno', required: true, inList: true, options: { values: ['Appuntamento', 'Trasferta', 'Affiancamento', 'Personale'], default: 'Appuntamento' } },
+      { name: 'start', label: 'Inizio', type: 'datetime', block: 'Impegno', required: true, inList: true },
+      { name: 'end', label: 'Fine', type: 'datetime', block: 'Impegno', required: true },
+      { name: 'city', label: 'Città', type: 'text', block: 'Impegno', inList: true },
+      { name: 'pairing_open', label: 'Affiancamento aperto (altri possono unirsi)', type: 'boolean', block: 'Affiancamento' },
+      { name: 'lead_id', label: 'Lead', type: 'relation', block: 'Collegamenti', options: { module: 'Leads' } },
+      { name: 'call_id', label: 'Chiamata', type: 'relation', block: 'Collegamenti', options: { module: 'Calls' } },
+      { name: 'notes', label: 'Note', type: 'textarea', block: 'Note' },
     ],
   },
   {

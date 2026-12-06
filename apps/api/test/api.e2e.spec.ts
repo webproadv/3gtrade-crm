@@ -15,6 +15,7 @@ import { EVENT_HANDLERS, EventHandler } from '../src/events/event-handlers';
 import { OutboxWorker } from '../src/events/outbox.worker';
 import { MailerService } from '../src/workflows/mailer.service';
 import { WorkflowEngine } from '../src/workflows/workflow-engine';
+import { topUpDemoData } from '../src/tenants/demo-extras';
 import { ensureStandardModules, provisionFromEnv, provisionTenant } from '../src/tenants/provisioning';
 
 const DB = process.env.TEST_DATABASE_URL ?? 'postgres://crm:crm@localhost:5432/crm_test';
@@ -85,9 +86,11 @@ beforeAll(async () => {
   await mk('manager@acme.test', acme.roles.salesManager);
   await mk('rep1@acme.test', acme.roles.salesRep);
   await mk('rep2@acme.test', acme.roles.salesRep);
+  await mk('centralino@acme.test', acme.roles.centralino);
   tokens.manager = await login('acme', 'manager@acme.test');
   tokens.rep1 = await login('acme', 'rep1@acme.test');
   tokens.rep2 = await login('acme', 'rep2@acme.test');
+  tokens.cc = await login('acme', 'centralino@acme.test');
 });
 
 afterAll(async () => {
@@ -107,7 +110,7 @@ describe('autenticazione', () => {
   it('restituisce il profilo utente', async () => {
     const me = await as('rep1').get('/auth/me');
     expect(me.body).toMatchObject({ email: 'rep1@acme.test', isAdmin: false, role: 'Commerciale' });
-    expect(me.body.permissions.Accounts).toEqual({ view: true, create: true, edit: true, delete: false });
+    expect(me.body.permissions.Accounts).toMatchObject({ view: true, create: true, edit: true, delete: false });
   });
 
   it('blocca gli accessi dopo troppi tentativi falliti', async () => {
@@ -216,7 +219,6 @@ describe('record e permessi', () => {
       'Contacts.account_id': 1,
       'Opportunities.account_id': 1,
       'Activities.account_id': 0,
-      'Calls.account_id': 0,
       'SalesOrders.account_id': 0,
     });
 
@@ -735,39 +737,50 @@ describe('call center', () => {
 
   it('crea esiti e parametri come TNC', async () => {
     const r = await as('admin').get('/records/CallOutcomes?pageSize=50');
-    expect(r.body.items.map((o: any) => o.data.name).sort()).toEqual([
-      'Appuntamento già preso', 'Appuntamento telefonico', 'Appuntamento video call', 'Appuntamento web', 'Blacklist',
-      'Fissato appuntamento', 'Ha risposto, da richiamare', 'Nega la richiesta', 'Non idoneo', 'Non interessato', 'Non risponde', 'Segnalazione',
-    ]);
+    const names = r.body.items.map((o: any) => o.data.name);
+    expect(names).toHaveLength(19);
+    expect(names).toEqual(expect.arrayContaining(['Appuntamento già preso', 'Blacklist', 'Fissato appuntamento', 'Non risponde', 'Rifissare appuntamento', 'Segnalazione (nuovo lead)']));
+    const codes = Object.fromEntries(r.body.items.map((o: any) => [o.data.name, o.data.code]));
+    expect(codes).toMatchObject({ 'Fissato appuntamento': 'FA', 'Non risponde': 'NR', Blacklist: 'BL', 'Rifissare appuntamento': 'RIF' });
     const s = await as('admin').get('/records/CallSettings');
     expect(s.body.items[0].data.no_answer_hours).toBe(1);
-    const c = await as('rep1').post('/records/Contacts', { data: { last_name: 'Bianchi', phone: '+39 051 123456' } });
+    const c = await as('cc').post('/records/Contacts', { data: { last_name: 'Bianchi', phone: '+39 051 123456' } });
     expect(c.status).toBe(201);
     contactId = c.body.id;
-    agentId = (await as('rep1').get('/auth/me')).body.id;
+    agentId = (await as('cc').get('/auth/me')).body.id;
+  });
+
+  it('la zona call center è del Centralino: le vendite non la vedono né la usano', async () => {
+    const mods = (await as('rep1').get('/modules')).body.map((m: any) => m.name);
+    for (const n of ['Calls', 'CallOutcomes', 'CallSettings', 'Zones', 'CallOperators', 'CallScripts', 'MessageTemplates'])
+      expect(mods).not.toContain(n);
+    expect((await as('rep1').get('/records/Calls')).status).toBe(403);
+    const ccMods = (await as('cc').get('/modules')).body.map((m: any) => m.name);
+    expect(ccMods).toEqual(expect.arrayContaining(['Calls', 'Agents', 'Zones', 'Leads', 'Contacts']));
+    expect(ccMods).not.toContain('Opportunities');
   });
 
   it('applica i controlli per esito', async () => {
     const app_ = await outcomeId('Fissato appuntamento');
-    expect((await as('rep1').post('/records/Calls', { data: { contact_id: contactId, outcome_id: app_ } })).status).toBe(400);
-    const ok = await as('rep1').post('/records/Calls', {
+    expect((await as('cc').post('/records/Calls', { data: { contact_id: contactId, outcome_id: app_ } })).status).toBe(400);
+    const ok = await as('cc').post('/records/Calls', {
       data: { contact_id: contactId, outcome_id: app_, agent_id: agentId, appointment_at: '2030-01-15T10:00:00Z' },
     });
     expect(ok.status).toBe(201);
-    expect((await as('rep1').post('/records/Calls', { data: { contact_id: contactId, outcome_id: await outcomeId('Ha risposto, da richiamare') } })).status).toBe(400);
-    expect((await as('rep1').post('/records/Calls', { data: { contact_id: contactId, outcome_id: await outcomeId('Non idoneo') } })).status).toBe(400);
-    const idoneo = await as('rep1').post('/records/Calls', { data: { contact_id: contactId, outcome_id: await outcomeId('Non idoneo'), reason: 'Fuori zona' } });
+    expect((await as('cc').post('/records/Calls', { data: { contact_id: contactId, outcome_id: await outcomeId('Ha risposto, da richiamare') } })).status).toBe(400);
+    expect((await as('cc').post('/records/Calls', { data: { contact_id: contactId, outcome_id: await outcomeId('Non idoneo') } })).status).toBe(400);
+    const idoneo = await as('cc').post('/records/Calls', { data: { contact_id: contactId, outcome_id: await outcomeId('Non idoneo'), reason: 'Fuori zona' } });
     expect(idoneo.status).toBe(201);
     await drain();
-    const acts = await as('rep1').get('/records/Activities?pageSize=100');
+    const acts = await as('cc').get('/records/Activities?pageSize=100');
     expect(acts.body.items.some((a: any) => a.data.activity_type === 'Appuntamento' && a.data.contact_id === contactId)).toBe(true);
   });
 
   it('"Non risponde" pianifica il richiamo dopo il tempo dei parametri', async () => {
     const before = Date.now();
-    expect((await as('rep1').post('/records/Calls', { data: { contact_id: contactId, outcome_id: await outcomeId('Non risponde') } })).status).toBe(201);
+    expect((await as('cc').post('/records/Calls', { data: { contact_id: contactId, outcome_id: await outcomeId('Non risponde') } })).status).toBe(201);
     await drain();
-    const acts = await as('rep1').get('/records/Activities?pageSize=100');
+    const acts = await as('cc').get('/records/Activities?pageSize=100');
     const a = acts.body.items.find((x: any) => String(x.data.subject).startsWith('Non risponde'));
     const delta = new Date(a.data.start).getTime() - before;
     expect(delta).toBeGreaterThan(3500 * 1000);
@@ -775,14 +788,14 @@ describe('call center', () => {
   });
 
   it('Blacklist marca il contatto e blocca le chiamate successive', async () => {
-    expect((await as('rep1').post('/records/Calls', { data: { contact_id: contactId, outcome_id: await outcomeId('Blacklist') } })).status).toBe(201);
+    expect((await as('cc').post('/records/Calls', { data: { contact_id: contactId, outcome_id: await outcomeId('Blacklist') } })).status).toBe(201);
     await drain();
-    expect((await as('rep1').get(`/records/Contacts/${contactId}`)).body.data.do_not_call).toBe(true);
-    expect((await as('rep1').post('/records/Calls', { data: { contact_id: contactId, outcome_id: await outcomeId('Non interessato') } })).status).toBe(400);
+    expect((await as('cc').get(`/records/Contacts/${contactId}`)).body.data.do_not_call).toBe(true);
+    expect((await as('cc').post('/records/Calls', { data: { contact_id: contactId, outcome_id: await outcomeId('Non interessato') } })).status).toBe(400);
   });
 
   it('le vendite non possono modificare gli esiti', async () => {
-    expect((await as('rep1').post('/records/CallOutcomes', { data: { name: 'X', effect: 'Negativo' } })).status).toBe(403);
+    expect((await as('cc').post('/records/CallOutcomes', { data: { name: 'X', effect: 'Negativo' } })).status).toBe(403);
   });
 });
 
@@ -1222,5 +1235,107 @@ describe('workflow', () => {
     expect(emails[0]).toMatchObject({ to: 'lia@cliente.test', status: 'draft', subject: 'La nostra proposta per Solare Srl' });
     expect((await as('rep1').post(`/records/Opportunities/${opp}/emails/${emails[0].id}/discard`, {})).status).toBe(201);
     expect((await as('rep1').get(`/records/Opportunities/${opp}/emails`)).body.items).toHaveLength(0);
+  });
+});
+
+describe('call center: lead, agenda, dati di esempio', () => {
+  let agentId: string;
+  const outcomeId = async (name: string) => {
+    const r = await as('admin').get('/records/CallOutcomes?pageSize=50');
+    return r.body.items.find((o: any) => o.data.name === name).id as string;
+  };
+  const drain = async () => {
+    const worker = app.get(OutboxWorker);
+    while ((await worker.tick()) > 0);
+  };
+  beforeAll(async () => {
+    agentId = (await as('cc').get('/auth/me')).body.id;
+  });
+
+  it('chiama un lead: lo stato segue l\'esito e la blacklist blocca il lead', async () => {
+    const lead = await as('cc').post('/records/Leads', { data: { first_name: 'Rita', last_name: 'Lead', phone: '+39 333 1112223', lead_status: 'Nuovo' } });
+    expect(lead.status).toBe(201);
+    const nobody = await as('cc').post('/records/Calls', { data: { outcome_id: await outcomeId('Non risponde') } });
+    expect(nobody.status).toBe(400);
+    const ok = await as('cc').post('/records/Calls', {
+      data: { lead_id: lead.body.id, outcome_id: await outcomeId('Fissato appuntamento'), agent_id: agentId, appointment_at: '2030-02-01T09:00:00Z' },
+    });
+    expect(ok.status).toBe(201);
+    await drain();
+    const after = (await as('cc').get(`/records/Leads/${lead.body.id}`)).body.data;
+    expect(after.lead_status).toBe('Appuntamento fissato');
+    expect((await as('cc').post('/records/Calls', { data: { lead_id: lead.body.id, outcome_id: await outcomeId('Blacklist') } })).status).toBe(201);
+    await drain();
+    expect((await as('cc').get(`/records/Leads/${lead.body.id}`)).body.data.do_not_call).toBe(true);
+    expect((await as('cc').post('/records/Calls', { data: { lead_id: lead.body.id, outcome_id: await outcomeId('Non risponde') } })).status).toBe(400);
+  });
+
+  it('agenda agenti: limite giornaliero, fine dopo inizio, sola lettura', async () => {
+    const admin = as('admin');
+    const ag = await admin.post('/records/Agents', { data: { name: 'Agente Prova', max_daily_appointments: 1 } });
+    expect(ag.status).toBe(201);
+    const slot = (start: string, end: string, type = 'Appuntamento') =>
+      as('cc').post('/records/AgentSlots', { data: { subject: 'S', agent_id: ag.body.id, slot_type: type, start, end } });
+    expect((await slot('2030-03-01T10:00:00Z', '2030-03-01T09:00:00Z')).status).toBe(400);
+    expect((await slot('2030-03-01T10:00:00Z', '2030-03-01T11:00:00Z')).status).toBe(201);
+    expect((await slot('2030-03-01T14:00:00Z', '2030-03-01T15:00:00Z')).status).toBe(400);
+    expect((await slot('2030-03-01T14:00:00Z', '2030-03-01T15:00:00Z', 'Trasferta')).status).toBe(201);
+    await admin.patch(`/records/Agents/${ag.body.id}`, { data: { agenda_read_only: true } });
+    expect((await slot('2030-03-02T10:00:00Z', '2030-03-02T11:00:00Z')).status).toBe(400);
+  });
+
+  it('i commerciali vedono solo i propri lead, il centralino e il manager vedono tutto', async () => {
+    const mine = await as('rep1').post('/records/Leads', { data: { first_name: 'Solo', last_name: 'DiRep1', lead_status: 'Nuovo' } });
+    expect(mine.status).toBe(201);
+    expect((await as('rep2').get(`/records/Leads/${mine.body.id}`)).status).toBe(403);
+    expect((await as('rep2').get('/records/Leads?pageSize=200')).body.items.some((l: any) => l.id === mine.body.id)).toBe(false);
+    const seen = await as('cc').get('/records/Leads?pageSize=200');
+    expect(seen.body.items.some((l: any) => l.id === mine.body.id)).toBe(true);
+    expect((await as('cc').get(`/records/Leads/${mine.body.id}`)).status).toBe(200);
+    expect((await as('manager').get('/modules')).body.map((m: any) => m.name)).toEqual(expect.arrayContaining(['Calls', 'Agents']));
+  });
+
+  it('slot personale del consulente: il centralino non può prenotarvi; le specifiche dell\'agente delimitano la presa', async () => {
+    const rep = (await as('rep1').get('/auth/me')).body.id;
+    const ag = await as('admin').post('/records/Agents', {
+      data: { name: 'Consulente Uno', user_id: rep, work_start: '09:00', work_end: '18:00', regions: ['Lombardia'] },
+    });
+    expect(ag.status).toBe(201);
+    const book = (start: string, end: string, extra: Record<string, unknown> = {}) =>
+      as('cc').post('/records/AgentSlots', { data: { subject: 'App', agent_id: ag.body.id, slot_type: 'Appuntamento', start, end, ...extra } });
+    // il consulente inserisce uno slot personale (martedì 2030-04-02, 11:00-13:00 ora italiana)
+    const personal = (start: string, end: string, type = 'Personale') =>
+      as('rep1').post('/records/AgentSlots', { data: { subject: 'Personale', agent_id: ag.body.id, slot_type: type, start, end } });
+    expect((await personal('2030-04-02T09:00:00Z', '2030-04-02T11:00:00Z')).status).toBe(201);
+    expect((await personal('2030-04-03T09:00:00Z', '2030-04-03T10:00:00Z', 'Appuntamento')).status).toBe(400);
+    const clash = await book('2030-04-02T09:30:00Z', '2030-04-02T10:30:00Z');
+    expect(clash.status).toBe(400);
+    expect(JSON.stringify(clash.body)).toContain('slot personale');
+    expect((await book('2030-04-02T12:00:00Z', '2030-04-02T13:00:00Z')).status).toBe(201);
+    // fuori orario (20:00 ora italiana), domenica nascosta, fuori regione
+    expect((await book('2030-04-03T18:00:00Z', '2030-04-03T19:00:00Z')).status).toBe(400);
+    expect((await book('2030-04-07T09:00:00Z', '2030-04-07T10:00:00Z')).status).toBe(400);
+    const lead = await as('admin').post('/records/Leads', { data: { first_name: 'Fuori', last_name: 'Zona', lead_region: 'Sicilia' } });
+    expect((await book('2030-04-03T09:00:00Z', '2030-04-03T10:00:00Z', { lead_id: lead.body.id })).status).toBe(400);
+    expect((await book('2030-04-03T09:00:00Z', '2030-04-03T10:00:00Z')).status).toBe(201);
+    // anche l'appuntamento preso in chiamata rispetta la disponibilità dell'agenda
+    const ap = await outcomeId('Fissato appuntamento');
+    const l2 = await as('cc').post('/records/Leads', { data: { first_name: 'Da', last_name: 'Chiamare' } });
+    const tryCall = (at: string) => as('cc').post('/records/Calls', { data: { lead_id: l2.body.id, outcome_id: ap, agent_id: rep, appointment_at: at } });
+    expect((await tryCall('2030-04-02T09:30:00Z')).status).toBe(400);
+    expect((await tryCall('2030-04-04T09:00:00Z')).status).toBe(201);
+  });
+
+  it('i dati di esempio portano ogni modulo ad almeno 10 record', async () => {
+    const tenant = (await pool.query(`SELECT id FROM tenants WHERE slug = 'acme'`)).rows[0].id;
+    await topUpDemoData(pool, tenant);
+    const mods = ['Accounts', 'Contacts', 'Leads', 'Opportunities', 'Activities', 'Products', 'SalesOrders', 'Calls', 'Zones', 'CallOperators', 'CallScripts', 'MessageTemplates', 'Agents', 'AgentSlots', 'CallOutcomes'];
+    for (const m of mods) {
+      const r = await as('admin').get(`/records/${m}?pageSize=1`);
+      expect({ m, total: r.body.total >= 10 }).toEqual({ m, total: true });
+    }
+    const before = (await as('admin').get('/records/Leads?pageSize=1')).body.total;
+    await topUpDemoData(pool, tenant);
+    expect((await as('admin').get('/records/Leads?pageSize=1')).body.total).toBe(before);
   });
 });

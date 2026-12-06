@@ -1,6 +1,6 @@
 import { Pool } from 'pg';
 import * as bcrypt from 'bcryptjs';
-import { STANDARD_MODULES, StandardModule } from '../metadata/standard-modules';
+import { CALLCENTER_MODULES, CENTRALINO_CRM_MODULES, STANDARD_MODULES, StandardModule } from '../metadata/standard-modules';
 import { Tx } from '../db/database.service';
 import { seedCallOutcomes } from '../callcenter/outcomes';
 import { DEFAULT_REPORTS } from '../reports/default-reports';
@@ -62,6 +62,58 @@ async function restrictActions(tx: Tx, m: StandardModule, profileId: string | nu
       [m.name],
     );
   }
+}
+
+/**
+ * Profilo "Centralino" (e ruolo omonimo): usa le funzioni TNC del call center. Le vendite non le vedono.
+ * Idempotente: se il profilo esiste già non cambia nulla (così le scelte dell'amministratore restano).
+ * Restituisce l'id del ruolo creato, oppure null se esisteva già.
+ */
+export async function ensureCentralino(tx: Tx, tenantId: string): Promise<string | null> {
+  if ((await tx.query(`SELECT 1 FROM profiles WHERE name = 'Centralino'`)).rowCount) return null;
+  const modules = (await tx.query(`SELECT name FROM modules`)).rows.map((r) => r.name as string);
+  if (!modules.includes('Calls')) return null;
+  const profileId: string = (
+    await tx.query(
+      `INSERT INTO profiles (tenant_id, name, description) VALUES ($1, 'Centralino', 'Funzioni del call center (come TNC): chiamate, lead, agenti, archivi') RETURNING id`,
+      [tenantId],
+    )
+  ).rows[0].id;
+  for (const m of modules) {
+    const cc = CALLCENTER_MODULES.includes(m);
+    const crm = CENTRALINO_CRM_MODULES.includes(m);
+    await tx.query(
+      `INSERT INTO profile_module_permissions (tenant_id, profile_id, module, can_view, can_create, can_edit, can_delete, can_view_all)
+       VALUES ($1, $2, $3, $4, $5, $5, $6, $4)`,
+      [tenantId, profileId, m, cc || crm, cc || crm, cc],
+    );
+  }
+  // gli archivi (esiti, parametri, zone, operatori, script, messaggi, agenti) restano gestiti dall'amministratore
+  for (const m of STANDARD_MODULES) if (CALLCENTER_MODULES.includes(m.name)) await restrictActions(tx, m, profileId);
+  // le vendite non vedono la zona call center, tranne l'agenda: ci inseriscono solo i propri slot personali
+  await tx.query(
+    `UPDATE profile_module_permissions SET can_view = false, can_create = false, can_edit = false, can_delete = false
+      WHERE module = ANY($1) AND profile_id IN (SELECT id FROM profiles WHERE name = 'Vendite')`,
+    [CALLCENTER_MODULES],
+  );
+  await tx.query(
+    `UPDATE profile_module_permissions
+        SET can_view = true, can_create = (module = 'AgentSlots'), can_edit = (module = 'AgentSlots'), can_delete = (module = 'AgentSlots')
+      WHERE module IN ('Agents', 'AgentSlots') AND profile_id IN (SELECT id FROM profiles WHERE name = 'Vendite')`,
+  );
+  const parent = (await tx.query(`SELECT id, path FROM roles WHERE parent_id IS NULL ORDER BY name LIMIT 1`)).rows[0];
+  const roleId: string = (
+    await tx.query(`INSERT INTO roles (tenant_id, name, parent_id, path) VALUES ($1, 'Centralino', $2, '') RETURNING id`, [tenantId, parent?.id ?? null])
+  ).rows[0].id;
+  await tx.query(`UPDATE roles SET path = $2 WHERE id = $1`, [roleId, parent ? `${parent.path}::${roleId}` : roleId]);
+  await tx.query(`INSERT INTO role_profiles (tenant_id, role_id, profile_id) VALUES ($1, $2, $3)`, [tenantId, roleId, profileId]);
+  // il responsabile vendite (manager) usa anche lui la parte TNC: il profilo si somma a quello delle vendite
+  await tx.query(
+    `INSERT INTO role_profiles (tenant_id, role_id, profile_id)
+     SELECT $1, id, $2 FROM roles WHERE name = 'Responsabile vendite' ON CONFLICT DO NOTHING`,
+    [tenantId, profileId],
+  );
+  return roleId;
 }
 
 /** Rapporti di esempio condivisi, di proprietà dell'amministratore indicato. */
@@ -178,6 +230,12 @@ export async function ensureStandardModules(pool: Pool): Promise<string[]> {
           added.push(`${t.slug}: campo ${m.name}.${f.name}`);
         }
       }
+      if (await ensureCentralino(tx, t.id)) added.push(`${t.slug}: profilo e ruolo Centralino`);
+      // esiti call center salvati prima delle sigle TNC: si aggiornano una sola volta
+      const adminForOutcomes = (await tx.query(`SELECT id FROM users WHERE is_admin AND active ORDER BY created_at LIMIT 1`)).rows[0];
+      if (adminForOutcomes && existing.has('CallOutcomes') && (await seedCallOutcomes(tx, t.id, adminForOutcomes.id))) {
+        added.push(`${t.slug}: esiti call center aggiornati`);
+      }
       // aziende create prima dei workflow: ricevono una sola volta i workflow di esempio
       if (!t.default_workflows_at) {
         const admin = (
@@ -260,6 +318,7 @@ export async function provisionTenant(pool: Pool, t: NewTenant) {
       )
     ).rows[0].id;
 
+    const centralinoRole = await ensureCentralino(tx, tenantId);
     await insertDefaultReports(tx, tenantId, adminId);
     await seedCallOutcomes(tx, tenantId, adminId);
     await insertDefaultWorkflows(tx, tenantId, adminId);
@@ -267,7 +326,7 @@ export async function provisionTenant(pool: Pool, t: NewTenant) {
     return {
       tenantId,
       adminId,
-      roles: { ceo: ceo.id, salesManager: salesManager.id, salesRep: salesRep.id },
+      roles: { ceo: ceo.id, salesManager: salesManager.id, salesRep: salesRep.id, centralino: centralinoRole as string },
       profiles: { admin: adminProfile, sales: salesProfile },
     };
   });

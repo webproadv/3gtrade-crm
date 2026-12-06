@@ -26,7 +26,7 @@ export class SecurityService {
 
     const modRows = (
       await tx.query<ModulePermRow>(
-        `SELECT module, can_view, can_create, can_edit, can_delete
+        `SELECT module, can_view, can_create, can_edit, can_delete, can_view_all
            FROM profile_module_permissions WHERE profile_id = ANY($1::uuid[])`,
         [profileIds],
       )

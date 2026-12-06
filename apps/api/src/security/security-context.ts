@@ -6,6 +6,8 @@ export interface ModulePermission {
   create: boolean;
   edit: boolean;
   delete: boolean;
+  /** vede e modifica i record di tutti, senza passare dalla gerarchia dei ruoli */
+  viewAll?: boolean;
 }
 
 export interface SecurityContext {
@@ -33,6 +35,7 @@ export interface ModulePermRow {
   can_create: boolean;
   can_edit: boolean;
   can_delete: boolean;
+  can_view_all?: boolean;
 }
 
 /** Unione (OR) dei permessi di tutti i profili del ruolo. */
@@ -45,11 +48,12 @@ export function mergeModulePermissions(rows: ModulePermRow[]): Record<string, Mo
       create: cur.create || r.can_create,
       edit: cur.edit || r.can_edit,
       delete: cur.delete || r.can_delete,
+      viewAll: !!cur.viewAll || !!r.can_view_all,
     };
   }
   // senza "view" le altre azioni non hanno senso
   for (const p of Object.values(out)) {
-    if (!p.view) p.create = p.edit = p.delete = false;
+    if (!p.view) p.create = p.edit = p.delete = p.viewAll = false;
   }
   return out;
 }
@@ -97,8 +101,10 @@ export function canAccessRecord(
   sharing: Sharing,
   ownerId: string,
   mode: 'read' | 'write',
+  module?: string,
 ): boolean {
   if (ctx.isAdmin) return true;
+  if (module && ctx.modules[module]?.viewAll) return true;
   if (sharing === 'public_readwrite') return true;
   if (sharing === 'public_read' && mode === 'read') return true;
   return ctx.visibleOwnerIds.includes(ownerId);

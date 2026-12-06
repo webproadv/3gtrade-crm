@@ -8,6 +8,7 @@
     "dev": "node --watch -r ts-node/register/transpile-only src/main.ts",
     "migrate": "ts-node --transpile-only src/cli/migrate.ts",
     "seed": "ts-node --transpile-only src/cli/seed.ts",
+    "seed:extras": "ts-node --transpile-only src/cli/seed-extras.ts",
     "typecheck": "tsc -p tsconfig.test.json",
     "test": "jest --runInBand"
   },
