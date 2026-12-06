@@ -693,9 +693,13 @@ describe('call center', () => {
     expect(c.body.data.do_not_call).toBeUndefined();
   });
 
-  it('registra la chiamata senza vincoli e crea l\'attività di richiamo anche senza data', async () => {
+  it('richiede la data per gli esiti di richiamo e crea l\'attività pianificata', async () => {
     const outcome_id = await outcomeId('Da richiamare');
-    const ok = await as('rep1').post('/records/Calls', { data: { contact_id: contactId, outcome_id, subject: 'Prima chiamata' } });
+    const bad = await as('rep1').post('/records/Calls', { data: { contact_id: contactId, outcome_id } });
+    expect(bad.status).toBe(400);
+    const ok = await as('rep1').post('/records/Calls', {
+      data: { contact_id: contactId, outcome_id, callback_at: '2030-01-15T10:00:00Z', subject: 'Prima chiamata' },
+    });
     expect(ok.status).toBe(201);
     const worker = app.get(OutboxWorker);
     while ((await worker.tick()) > 0);
@@ -705,19 +709,20 @@ describe('call center', () => {
     expect(act.data.activity_type).toBe('Chiamata');
   });
 
-  it('"Non contattare più" marca il contatto ma non blocca altre chiamate', async () => {
-    const ok = await as('rep1').post('/records/Calls', { data: { contact_id: contactId, outcome_id: await outcomeId('Non contattare più') } });
+  it('"Non contattare più" marca il contatto e blocca le chiamate successive', async () => {
+    const outcome_id = await outcomeId('Non contattare più');
+    const ok = await as('rep1').post('/records/Calls', { data: { contact_id: contactId, outcome_id } });
     expect(ok.status).toBe(201);
     const worker = app.get(OutboxWorker);
     while ((await worker.tick()) > 0);
     const c = await as('rep1').get(`/records/Contacts/${contactId}`);
     expect(c.body.data.do_not_call).toBe(true);
     const again = await as('rep1').post('/records/Calls', { data: { contact_id: contactId, outcome_id: await outcomeId('Non interessato') } });
-    expect(again.status).toBe(201);
+    expect(again.status).toBe(400);
   });
 
-  it('le vendite possono gestire gli esiti', async () => {
-    const r = await as('rep1').post('/records/CallOutcomes', { data: { name: 'Altro esito' } });
-    expect(r.status).toBe(201);
+  it('le vendite non possono modificare gli esiti', async () => {
+    const r = await as('rep1').post('/records/CallOutcomes', { data: { name: 'X', effect: 'Nessuno' } });
+    expect(r.status).toBe(403);
   });
 });
