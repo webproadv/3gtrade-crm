@@ -4,10 +4,11 @@ import { EventHandler } from '../events/event-handlers';
 import { DomainEvent } from '../events/outbox';
 
 /**
- * Applica l'effetto dell'esito di una chiamata appena registrata:
- * richiamo / appuntamento → attività pianificata per l'operatore;
- * "Non contattare più" → contatto marcato "Non chiamare";
- * "Numero errato" → contatto marcato con numero errato.
+ * Applica l'esito di una chiamata appena registrata, come TNC:
+ * Appuntamento → attività "Appuntamento" assegnata all'agente;
+ * Ha risposto, da richiamare → richiamo alla data indicata;
+ * Non risponde → richiamo dopo il tempo dei parametri (default 1 ora);
+ * Blacklist → contatto "Non chiamare"; motivazione "Numero non valido" → numero errato.
  * Nessun messaggio al cliente parte da qui: le bozze si inviano solo dall'operatore.
  */
 @Injectable()
@@ -23,37 +24,43 @@ export class CallOutcomeHandler implements EventHandler {
     const call = (await tx.query(`SELECT owner_id, data FROM records WHERE id = $1 AND module = 'Calls'`, [recordId])).rows[0];
     if (!call) return;
     const d = call.data as Record<string, any>;
+    if (!d.outcome_id || !d.contact_id) return;
     const outcome = (await tx.query(`SELECT label, data FROM records WHERE id = $1`, [d.outcome_id])).rows[0];
     if (!outcome) return;
     const effect: string = outcome.data.effect;
+    const contact = (await tx.query(`SELECT label FROM records WHERE id = $1`, [d.contact_id])).rows[0];
+    const who = contact?.label ?? 'contatto';
 
-    if (effect === 'Richiamare' || effect === 'Appuntamento') {
-      const contact = (await tx.query(`SELECT label FROM records WHERE id = $1`, [d.contact_id])).rows[0];
+    const addActivity = async (subject: string, type: string, start: string, owner: string) => {
       const activity = {
-        subject: `${effect === 'Appuntamento' ? 'Appuntamento' : 'Richiamare'}: ${contact?.label ?? 'contatto'}`,
-        activity_type: effect === 'Appuntamento' ? 'Appuntamento' : 'Chiamata',
+        subject,
+        activity_type: type,
         status: 'Pianificata',
         priority: 'Media',
-        start: d.callback_at,
+        start,
         contact_id: d.contact_id,
         ...(d.account_id ? { account_id: d.account_id } : {}),
-        description: d.notes ?? '',
+        description: [d.notes, d.backoffice_notes].filter(Boolean).join('\n'),
       };
       await tx.query(
-        `INSERT INTO records (tenant_id, module, label, owner_id, data, created_by)
-         VALUES ($1, 'Activities', $2, $3, $4, $5)`,
-        [event.tenantId, activity.subject, call.owner_id, JSON.stringify(activity), userId ?? call.owner_id],
+        `INSERT INTO records (tenant_id, module, label, owner_id, data, created_by) VALUES ($1, 'Activities', $2, $3, $4, $5)`,
+        [event.tenantId, subject, owner, JSON.stringify(activity), userId ?? call.owner_id],
       );
-    } else if (effect === 'Non contattare più') {
-      await tx.query(
-        `UPDATE records SET data = data || '{"do_not_call": true}'::jsonb, updated_at = now() WHERE id = $1`,
-        [d.contact_id],
-      );
-    } else if (effect === 'Numero errato') {
-      await tx.query(
-        `UPDATE records SET data = data || '{"phone_invalid": true}'::jsonb, updated_at = now() WHERE id = $1`,
-        [d.contact_id],
-      );
+    };
+
+    if (effect === 'Appuntamento') {
+      await addActivity(`Appuntamento: ${who}`, 'Appuntamento', d.appointment_at, d.agent_id ?? call.owner_id);
+    } else if (effect === 'Richiamare') {
+      await addActivity(`Richiamare: ${who}`, 'Chiamata', d.callback_at, call.owner_id);
+    } else if (effect === 'Non risponde') {
+      const s = (await tx.query(`SELECT data FROM records WHERE module = 'CallSettings' AND deleted_at IS NULL LIMIT 1`)).rows[0]?.data ?? {};
+      const ms = ((Number(s.no_answer_days) || 0) * 24 + (Number.isFinite(Number(s.no_answer_hours)) ? Number(s.no_answer_hours) : 1)) * 3600 * 1000;
+      await addActivity(`Non risponde: ${who}`, 'Chiamata', new Date(Date.now() + ms).toISOString(), call.owner_id);
+    } else if (effect === 'Blacklist') {
+      await tx.query(`UPDATE records SET data = data || '{"do_not_call": true}'::jsonb, updated_at = now() WHERE id = $1`, [d.contact_id]);
+    }
+    if (d.reason === 'Numero non valido') {
+      await tx.query(`UPDATE records SET data = data || '{"phone_invalid": true}'::jsonb, updated_at = now() WHERE id = $1`, [d.contact_id]);
     }
   }
 }

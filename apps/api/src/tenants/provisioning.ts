@@ -115,7 +115,7 @@ export async function ensureStandardModules(pool: Pool): Promise<string[]> {
             // il profilo "Amministratore" resta completo, gli altri ricevono le restrizioni del modulo
             await restrictActions(tx, m, null);
           }
-          if (m.name === 'CallOutcomes') {
+          if (m.name === 'CallSettings') {
             const admin = (await tx.query(`SELECT id FROM users WHERE is_admin AND active ORDER BY created_at LIMIT 1`)).rows[0];
             if (admin) await seedCallOutcomes(tx, t.id, admin.id);
           }

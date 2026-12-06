@@ -4,7 +4,7 @@ import { AdminModules } from './pages/admin/AdminModules';
 import { AdminRoles } from './pages/admin/AdminRoles';
 import { AdminUsers } from './pages/admin/AdminUsers';
 import { Calendar } from './pages/Calendar';
-import { CallCenter } from './pages/CallCenter';
+import { CallCenter, CallPage } from './pages/CallCenter';
 import { ChangePassword } from './pages/ChangePassword';
 import { Home } from './pages/Home';
 import { ListView } from './pages/ListView';
@@ -28,6 +28,7 @@ export function App() {
         <Route index element={<Home />} />
         <Route path="calendar" element={<Calendar />} />
         <Route path="callcenter" element={<CallCenter />} />
+        <Route path="callcenter/chiamata/:id" element={<CallPage />} />
         <Route path="password" element={<ChangePassword />} />
         <Route path="reports" element={<ReportsList />} />
         <Route path="reports/new" element={<ReportEditor />} />

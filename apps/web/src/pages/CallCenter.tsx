@@ -1,159 +1,350 @@
-import { FormEvent, useCallback, useEffect, useState } from 'react';
-import { Link } from 'react-router-dom';
-import { ApiError, api, qs } from '../api';
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import { Link, useNavigate } from 'react-router-dom';
+import { api, qs } from '../api';
+import { formatDate } from '../components/format';
+import { useSession } from '../session';
 import type { CrmRecord, ListResult } from '../types';
 
-const NEEDS_DATE = ['Richiamare', 'Appuntamento'];
+async function loadAll(module: string, extra: Record<string, unknown> = {}) {
+  const items: CrmRecord[] = [];
+  for (let page = 1; ; page++) {
+    const r = await api<ListResult>(`/records/${module}${qs({ pageSize: 200, page, ...extra })}`);
+    items.push(...r.items);
+    if (items.length >= r.total || r.items.length === 0) break;
+  }
+  return items;
+}
 
-/** Postazione dell'operatore: coda di contatti, scheda e registrazione dell'esito. Ogni chiamata parte da un clic dell'operatore. */
+const when = (v: unknown) => (v ? new Date(String(v)).toLocaleString('it-IT', { dateStyle: 'short', timeStyle: 'short' }) : '');
+
+function Table({ title, rows }: { title: string; rows: { id: string; cells: (string | JSX.Element)[] }[] }) {
+  return (
+    <section className="cc-box" aria-label={title}>
+      <div className="cc-box-head">
+        <h2>{title}</h2>
+        <span>Risultati totali: {rows.length}</span>
+      </div>
+      <table className="table">
+        <thead>
+          <tr>
+            <th>Nominativo</th>
+            <th>Telefono</th>
+            <th>Città</th>
+            <th>Quando</th>
+            <th>Note</th>
+            <th>Azioni</th>
+          </tr>
+        </thead>
+        <tbody>
+          {rows.length === 0 && (
+            <tr>
+              <td colSpan={6} className="muted">
+                Nessun risultato.
+              </td>
+            </tr>
+          )}
+          {rows.map((r) => (
+            <tr key={r.id}>
+              {r.cells.map((c, i) => (
+                <td key={i}>{c}</td>
+              ))}
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </section>
+  );
+}
+
+/** Dashboard operatore: stesse sezioni di TNC (statistiche di oggi, da richiamare, da effettuare, non rispondono). */
 export function CallCenter() {
-  const [queue, setQueue] = useState<CrmRecord[]>([]);
+  const { me } = useSession();
+  const [contacts, setContacts] = useState<CrmRecord[]>([]);
+  const [calls, setCalls] = useState<CrmRecord[]>([]);
+  const [planned, setPlanned] = useState<CrmRecord[]>([]);
   const [outcomes, setOutcomes] = useState<CrmRecord[]>([]);
-  const [current, setCurrent] = useState<CrmRecord | null>(null);
-  const [startedAt, setStartedAt] = useState<string | null>(null);
-  const [outcomeId, setOutcomeId] = useState('');
-  const [callbackAt, setCallbackAt] = useState('');
-  const [notes, setNotes] = useState('');
   const [error, setError] = useState('');
-  const [errors, setErrors] = useState<Record<string, string>>({});
-  const [done, setDone] = useState('');
 
   const load = useCallback(async () => {
-    const o = await api<ListResult>(`/records/CallOutcomes${qs({ pageSize: 200 })}`);
-    const contacts: CrmRecord[] = [];
-    for (let page = 1; ; page++) {
-      const c = await api<ListResult>(`/records/Contacts${qs({ pageSize: 200, page })}`);
-      contacts.push(...c.items);
-      if (contacts.length >= c.total || c.items.length === 0) break;
-    }
-    setQueue(
-      contacts.filter((r) => r.data.do_not_call !== true && r.data.phone_invalid !== true && (r.data.phone || r.data.mobile)),
-    );
-    setOutcomes(o.items);
+    const [c, k, a, o] = await Promise.all([
+      loadAll('Contacts'),
+      loadAll('Calls'),
+      loadAll('Activities'),
+      loadAll('CallOutcomes'),
+    ]);
+    setContacts(c);
+    setCalls(k);
+    setPlanned(a.filter((x) => x.data.activity_type === 'Chiamata' && x.data.status === 'Pianificata'));
+    setOutcomes(o);
   }, []);
 
   useEffect(() => {
     load().catch((e) => setError(e instanceof Error ? e.message : 'Errore di caricamento'));
   }, [load]);
 
-  const outcome = outcomes.find((o) => o.id === outcomeId);
-  const needsDate = outcome ? NEEDS_DATE.includes(String(outcome.data.effect)) : false;
+  const byId = useMemo(() => new Map(contacts.map((c) => [c.id, c])), [contacts]);
+  const effectOf = useMemo(() => new Map(outcomes.map((o) => [o.id, String(o.data.effect)])), [outcomes]);
+  const today = new Date().toDateString();
+  const todays = calls.filter((c) => c.data.call_start && new Date(String(c.data.call_start)).toDateString() === today);
+  const appointments = todays.filter((c) => effectOf.get(String(c.data.outcome_id)) === 'Appuntamento').length;
+  const avg = todays.length ? Math.round(todays.reduce((s, c) => s + Number(c.data.duration_sec ?? 0), 0) / todays.length) : 0;
+  const hhmmss = new Date(avg * 1000).toISOString().slice(11, 19);
 
-  function pick(r: CrmRecord) {
-    setCurrent(r);
-    setStartedAt(null);
-    setOutcomeId('');
-    setCallbackAt('');
-    setNotes('');
-    setErrors({});
-    setError('');
-    setDone('');
-  }
+  const phoneOf = (c?: CrmRecord) => String(c?.data.mobile || c?.data.phone || '');
+  const callLink = (id: string) => (
+    <Link className="cc-call" to={`/callcenter/chiamata/${id}`}>
+      Chiama
+    </Link>
+  );
+  const rowFor = (act: CrmRecord) => {
+    const c = byId.get(String(act.data.contact_id));
+    return {
+      id: act.id,
+      cells: [c?.label ?? '—', phoneOf(c), String(c?.data.mailing_city ?? ''), when(act.data.start), String(act.data.description ?? ''), c ? callLink(c.id) : ''],
+    };
+  };
+  const recall = planned.filter((a) => !String(a.data.subject).startsWith('Non risponde')).map(rowFor);
+  const noAnswer = planned.filter((a) => String(a.data.subject).startsWith('Non risponde')).map(rowFor);
+  const called = new Set(calls.map((c) => String(c.data.contact_id)));
+  const toCall = contacts
+    .filter((c) => phoneOf(c) && c.data.do_not_call !== true && c.data.phone_invalid !== true && !called.has(c.id))
+    .map((c) => ({
+      id: c.id,
+      cells: [c.label, phoneOf(c), String(c.data.mailing_city ?? ''), formatDate(c.createdAt), '', callLink(c.id)],
+    }));
 
-  async function submit(e: FormEvent) {
-    e.preventDefault();
-    if (!current) return;
+  return (
+    <div className="cc">
+      <h1>Dashboard operatore</h1>
+      {error && <div className="error">{error}</div>}
+      <div className="cc-stats" aria-label="Statistiche chiamate di oggi">
+        <div>
+          <span>Chiamate effettuate</span>
+          <b>{todays.length}</b>
+        </div>
+        <div>
+          <span>App. presi</span>
+          <b>{appointments}</b>
+        </div>
+        <div>
+          <span>Da richiamare</span>
+          <b>{recall.length}</b>
+        </div>
+        <div>
+          <span>Tempo medio</span>
+          <b>{hhmmss}</b>
+        </div>
+      </div>
+      <p className="muted">
+        Operatore: {me?.firstName} {me?.lastName}. I contatti in blacklist o con numero errato non compaiono nelle liste.
+      </p>
+      <Table title="In evidenza da richiamare" rows={recall} />
+      <Table title="Chiamate da effettuare" rows={toCall} />
+      <Table title="In evidenza non rispondono" rows={noAnswer} />
+    </div>
+  );
+}
+
+/** Scheda di chiamata: i campi cambiano con l'esito come in TNC. */
+export function CallPage() {
+  const nav = useNavigate();
+  const id = location.pathname.split('/').pop() as string;
+  const { module } = useSession();
+  const [contact, setContact] = useState<CrmRecord | null>(null);
+  const [outcomes, setOutcomes] = useState<CrmRecord[]>([]);
+  const [users, setUsers] = useState<{ id: string; name: string }[]>([]);
+  const [history, setHistory] = useState<CrmRecord[]>([]);
+  const [settings, setSettings] = useState<CrmRecord | null>(null);
+  const [startedAt] = useState(() => new Date());
+  const [f, setF] = useState<Record<string, string>>({ contact_type: 'B2C' });
+  const [error, setError] = useState('');
+  const [errors, setErrors] = useState<Record<string, string>>({});
+
+  useEffect(() => {
+    (async () => {
+      const [c, o, k, s] = await Promise.all([
+        api<CrmRecord>(`/records/Contacts/${id}`),
+        loadAll('CallOutcomes'),
+        loadAll('Calls'),
+        api<ListResult>(`/records/CallSettings${qs({ pageSize: 1 })}`),
+      ]);
+      setContact(c);
+      setOutcomes(o);
+      setHistory(k.filter((x) => x.data.contact_id === id));
+      setSettings(s.items[0] ?? null);
+      setUsers(await api<{ id: string; name: string }[]>('/users').catch(() => []));
+    })().catch((e) => setError(e instanceof Error ? e.message : 'Errore di caricamento'));
+  }, [id, module]);
+
+  const outcome = outcomes.find((o) => o.id === f.outcome_id);
+  const effect = String(outcome?.data.effect ?? '');
+  const reasons = module('Calls')?.fields.find((x) => x.name === 'reason')?.options.values ?? [];
+  const set = (k: string) => (e: { target: { value: string } }) => setF((p) => ({ ...p, [k]: e.target.value }));
+  const err = (k: string) => (errors[k] ? <div className="error">{errors[k]}</div> : null);
+  const iso = (v?: string) => (v ? new Date(v).toISOString() : undefined);
+
+  async function submit() {
     setError('');
     setErrors({});
-    const started = startedAt ?? new Date().toISOString();
+    const data: Record<string, unknown> = {
+      subject: `Chiamata a ${contact?.label}`,
+      contact_id: id,
+      ...(contact?.data.account_id ? { account_id: contact.data.account_id } : {}),
+      contact_type: f.contact_type,
+      outcome_id: f.outcome_id,
+      direction: 'Uscita',
+      call_start: startedAt.toISOString(),
+      duration_sec: Math.round((Date.now() - startedAt.getTime()) / 1000),
+      reason: f.reason || undefined,
+      callback_at: iso(f.callback_at),
+      agent_id: f.agent_id || undefined,
+      appointment_at: iso(f.appointment_at),
+      product: f.product || undefined,
+      call_agent_first: f.call_agent_first === 'Si' ? true : undefined,
+      backoffice_notes: f.backoffice_notes || undefined,
+      notes: f.notes || undefined,
+    };
+    for (const k of Object.keys(data)) if (data[k] === undefined) delete data[k];
     try {
-      await api('/records/Calls', {
-        method: 'POST',
-        body: {
-          data: {
-            subject: `Chiamata a ${current.label}`,
-            contact_id: current.id,
-            ...(current.data.account_id ? { account_id: current.data.account_id } : {}),
-            outcome_id: outcomeId,
-            direction: 'Uscita',
-            call_start: started,
-            duration_sec: Math.max(0, Math.round((Date.now() - new Date(started).getTime()) / 1000)),
-            ...(callbackAt ? { callback_at: new Date(callbackAt).toISOString() } : {}),
-            ...(notes ? { notes } : {}),
-          },
-        },
-      });
-      setDone(`Esito registrato per ${current.label}`);
-      setCurrent(null);
-      await load();
-    } catch (err) {
-      if (err instanceof ApiError) {
-        setErrors(err.errors);
-        setError(err.message);
-      } else setError('Errore imprevisto');
+      await api('/records/Calls', { method: 'POST', body: { data } });
+      nav('/callcenter');
+    } catch (e: any) {
+      setErrors(e.errors ?? {});
+      setError(e.message ?? 'Errore imprevisto');
     }
   }
 
-  const phone = current ? String(current.data.mobile || current.data.phone || '') : '';
+  if (!contact) return error ? <div className="error">{error}</div> : <div className="muted">Caricamento…</div>;
+  const phone = String(contact.data.mobile || contact.data.phone || '');
+  const row = (label: string, el: JSX.Element) => (
+    <tr>
+      <th scope="row">{label}</th>
+      <td>{el}</td>
+    </tr>
+  );
 
   return (
-    <div>
-      <h1>Call center</h1>
-      <p className="muted">
-        I contatti marcati “Non chiamare” o con numero errato non compaiono in coda. Ogni chiamata parte da te.
-      </p>
-      {done && <div className="card">{done}</div>}
-      {error && <div className="error">{error}</div>}
-      <div style={{ display: 'grid', gridTemplateColumns: 'minmax(220px, 1fr) 2fr', gap: 16 }}>
-        <section className="card" aria-label="Coda contatti">
-          <h2>In coda ({queue.length})</h2>
-          {queue.length === 0 && <p className="muted">Nessun contatto con telefono da chiamare.</p>}
-          <ul style={{ listStyle: 'none', padding: 0, margin: 0 }}>
-            {queue.map((r) => (
-              <li key={r.id}>
-                <button type="button" onClick={() => pick(r)} aria-pressed={current?.id === r.id} style={{ width: '100%', textAlign: 'left' }}>
-                  {r.label}
-                  <br />
-                  <span className="muted small">{String(r.data.mobile || r.data.phone)}</span>
-                </button>
-              </li>
-            ))}
-          </ul>
-        </section>
-        <section className="card" aria-label="Scheda chiamata">
-          {!current ? (
-            <p className="muted">Scegli un contatto dalla coda.</p>
-          ) : (
-            <form onSubmit={submit}>
-              <h2>
-                <Link to={`/m/Contacts/${current.id}`}>{current.label}</Link>
-              </h2>
-              <p>
-                <a className="primary" href={`tel:${phone.replace(/\s/g, '')}`} onClick={() => setStartedAt(new Date().toISOString())}>
-                  Chiama {phone}
-                </a>
-              </p>
-              <label>
-                Esito
-                <select value={outcomeId} onChange={(e) => setOutcomeId(e.target.value)} required>
-                  <option value="">Seleziona…</option>
+    <div className="cc">
+      <div className="cc-call-grid">
+        <table className="cc-form">
+          <thead>
+            <tr>
+              <th colSpan={2}>Chiamata</th>
+            </tr>
+          </thead>
+          <tbody>
+            {row(
+              'Tipo contatto',
+              <select value={f.contact_type} onChange={set('contact_type')}>
+                <option>B2C</option>
+                <option>B2B</option>
+              </select>,
+            )}
+            {row('Numero di telefono', <b>{phone} - {contact.label}{contact.data.mailing_city ? ` - ${contact.data.mailing_city}` : ''}</b>)}
+            {row('Chiamata iniziata il', <span>{startedAt.toLocaleString('it-IT')}</span>)}
+            {row(
+              'Esito della chiamata',
+              <div>
+                <select value={f.outcome_id ?? ''} onChange={set('outcome_id')}>
+                  <option value="">Esito..</option>
                   {outcomes.map((o) => (
                     <option key={o.id} value={o.id}>
                       {o.label}
                     </option>
                   ))}
                 </select>
-              </label>
-              {errors.outcome_id && <div className="error">{errors.outcome_id}</div>}
-              {needsDate && (
-                <label>
-                  Quando
-                  <input type="datetime-local" value={callbackAt} onChange={(e) => setCallbackAt(e.target.value)} required />
-                </label>
+                {err('outcome_id')}
+                {err('contact_id')}
+              </div>,
+            )}
+            {outcome?.label === 'Non idoneo' &&
+              row(
+                'Motivazione',
+                <div>
+                  <select value={f.reason ?? ''} onChange={set('reason')}>
+                    <option value="" />
+                    {reasons.map((r) => (
+                      <option key={r}>{r}</option>
+                    ))}
+                  </select>
+                  {err('reason')}
+                </div>,
               )}
-              {errors.callback_at && <div className="error">{errors.callback_at}</div>}
-              {errors.contact_id && <div className="error">{errors.contact_id}</div>}
-              <label>
-                Note
-                <textarea value={notes} onChange={(e) => setNotes(e.target.value)} rows={4} />
-              </label>
-              <button className="primary" type="submit" disabled={!outcomeId}>
-                Registra esito
-              </button>
-            </form>
-          )}
-        </section>
+            {effect === 'Appuntamento' && (
+              <>
+                {row('Agente', <div>
+                  <select value={f.agent_id ?? ''} onChange={set('agent_id')}>
+                    <option value="">Seleziona..</option>
+                    {users.map((u) => (
+                      <option key={u.id} value={u.id}>
+                        {u.name}
+                      </option>
+                    ))}
+                  </select>
+                  {err('agent_id')}
+                </div>)}
+                {row('Prodotto di interesse', <input value={f.product ?? ''} onChange={set('product')} />)}
+                {row('Chiamare prima agente', <select value={f.call_agent_first ?? 'No'} onChange={set('call_agent_first')}><option>No</option><option>Si</option></select>)}
+                {row('Appuntamento fissato il', <div><input type="datetime-local" value={f.appointment_at ?? ''} onChange={set('appointment_at')} />{err('appointment_at')}</div>)}
+              </>
+            )}
+            {effect === 'Richiamare' &&
+              row('Da richiamare il', <div><input type="datetime-local" value={f.callback_at ?? ''} onChange={set('callback_at')} />{err('callback_at')}</div>)}
+            {(effect === 'Appuntamento' || effect === 'Richiamare') &&
+              row('Note backoffice', <input value={f.backoffice_notes ?? ''} onChange={set('backoffice_notes')} />)}
+            {row('Note chiamata', <textarea rows={4} value={f.notes ?? ''} onChange={set('notes')} />)}
+          </tbody>
+          <tfoot>
+            <tr>
+              <td colSpan={2}>
+                {error && <div className="error">{error}</div>}
+                <button className="primary" type="button" onClick={submit}>
+                  Inserisci dati e termina chiamata
+                </button>{' '}
+                <Link to="/callcenter">Annulla</Link>
+              </td>
+            </tr>
+          </tfoot>
+        </table>
+        <aside className="cc-script">
+          <h2>Script chiamata</h2>
+          <p>{String(settings?.data.script ?? '')}</p>
+        </aside>
       </div>
+      <h2>Cronistoria Lead</h2>
+      <table className="table">
+        <thead>
+          <tr>
+            <th>Entrata/Uscita</th>
+            <th>Data chiamata</th>
+            <th>Minuti</th>
+            <th>Operatore</th>
+            <th>Esito</th>
+            <th>Data prossima attività</th>
+            <th>Note</th>
+          </tr>
+        </thead>
+        <tbody>
+          {history.length === 0 && (
+            <tr>
+              <td colSpan={7} className="muted">
+                Nessuna cronistoria da mostrare
+              </td>
+            </tr>
+          )}
+          {history.map((h) => (
+            <tr key={h.id}>
+              <td>{String(h.data.direction ?? '')}</td>
+              <td>{when(h.data.call_start)}</td>
+              <td>{Math.round(Number(h.data.duration_sec ?? 0) / 60)}</td>
+              <td>{h.refs?.users[h.ownerId] ?? ''}</td>
+              <td>{h.refs?.records[String(h.data.outcome_id)]?.label ?? ''}</td>
+              <td>{when(h.data.appointment_at || h.data.callback_at)}</td>
+              <td>{String(h.data.notes ?? '')}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
     </div>
   );
 }
