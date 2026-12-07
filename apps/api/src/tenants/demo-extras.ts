@@ -4,6 +4,7 @@
  * si può rilanciare senza duplicare. I nomi, i numeri e le email sono di fantasia (domini .example).
  */
 import * as bcrypt from 'bcryptjs';
+import { seedCallOutcomes } from '../callcenter/outcomes';
 import { Pool } from 'pg';
 import { computeLabel } from '../metadata/field-types';
 import { STANDARD_MODULES } from '../metadata/standard-modules';
@@ -43,6 +44,10 @@ export async function topUpDemoData(pool: Pool, tenantId: string, password = 'de
     const labelFields = Object.fromEntries(STANDARD_MODULES.map((m) => [m.name, m.labelFields]));
     const users = (await client.query(`SELECT id, first_name, last_name FROM users WHERE active ORDER BY created_at`)).rows;
     const owner = (i: number) => users[i % users.length].id as string;
+    // esiti chiamata e parametri del call center sono configurazione: se mancano (es. cancellati) si ripristinano
+    if (users.length && (await client.query(`SELECT 1 FROM modules WHERE name = 'CallOutcomes'`)).rowCount) {
+      await seedCallOutcomes(client as never, tenantId, users[0].id);
+    }
     const count = async (m: string) => (await client.query(`SELECT count(*)::int AS n FROM records WHERE module = $1 AND deleted_at IS NULL`, [m])).rows[0].n as number;
     const ids = async (m: string) => (await client.query(`SELECT id FROM records WHERE module = $1 AND deleted_at IS NULL ORDER BY created_at`, [m])).rows.map((r) => r.id as string);
     const rec = async (module: string, ownerId: string, data: Record<string, unknown>) => {
