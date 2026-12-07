@@ -3,6 +3,7 @@
  * `topUpDemoData` porta ogni modulo ad almeno 10 record, senza toccare quelli già presenti:
  * si può rilanciare senza duplicare. I nomi, i numeri e le email sono di fantasia (domini .example).
  */
+import * as bcrypt from 'bcryptjs';
 import { Pool } from 'pg';
 import { computeLabel } from '../metadata/field-types';
 import { STANDARD_MODULES } from '../metadata/standard-modules';
@@ -157,9 +158,38 @@ export async function topUpDemoData(pool: Pool, tenantId: string): Promise<Recor
         return [owner(0), {
           name: `${pick(FIRST, i + 2)} ${pick(LAST, i + 7)}`, phone: phone(i + 60), start_city: city, regions: [region],
           zone_id: pick(zones, i), active: true, work_start: '09:00', work_end: '18:00', max_daily_appointments: 3 + (i % 3),
-          user_id: i < users.length ? users[i].id : undefined, notes: 'Agente di esempio.',
+          notes: 'Agente di esempio.',
         }];
       });
+      // ogni agente demo ha il suo utente consulente (commerciale), così ha una propria agenda e riceve gli appuntamenti
+      const repRole = (await client.query(`SELECT id FROM roles WHERE name = 'Commerciale' LIMIT 1`)).rows[0]?.id as string | undefined;
+      if (repRole) {
+        const need = (await client.query(`SELECT count(*)::int AS n FROM records WHERE module = 'Agents' AND deleted_at IS NULL AND NOT (data ? 'user_id')`)).rows[0].n as number;
+        const free = (await client.query(
+          `SELECT u.id, u.first_name, u.last_name FROM users u WHERE u.role_id = $1 AND NOT EXISTS (
+             SELECT 1 FROM records r WHERE r.module = 'Agents' AND r.deleted_at IS NULL AND r.data->>'user_id' = u.id::text) ORDER BY u.created_at`,
+          [repRole],
+        )).rows as { id: string; first_name: string; last_name: string }[];
+        const hash = await bcrypt.hash('demo1234', 10);
+        for (let i = free.length; i < need; i++) {
+          const first = pick(FIRST, i + 3), last = pick(LAST, i + 5);
+          const email = `consulente${pad(i + 1, 2)}@3gtrade.local`;
+          const row = (await client.query(
+            `INSERT INTO users (tenant_id, email, password_hash, first_name, last_name, role_id) VALUES ($1,$2,$3,$4,$5,$6)
+             ON CONFLICT DO NOTHING RETURNING id, first_name, last_name`,
+            [tenantId, email, hash, first, last, repRole],
+          )).rows[0];
+          if (row) free.push(row);
+        }
+        const orphans = (await client.query(`SELECT id FROM records WHERE module = 'Agents' AND deleted_at IS NULL AND NOT (data ? 'user_id') ORDER BY created_at`)).rows;
+        for (let i = 0; i < orphans.length && i < free.length; i++) {
+          const u = free[i];
+          await client.query(
+            `UPDATE records SET data = data || jsonb_build_object('user_id', $2::text, 'name', $3::text), label = $3 WHERE id = $1`,
+            [orphans[i].id, u.id, `${u.first_name} ${u.last_name}`],
+          );
+        }
+      }
       const agents = await ids('Agents');
       await fill('CallOperators', (i) => [owner(0), {
         name: `${pick(FIRST, i + 4)} ${pick(LAST, i + 2)}`, user_id: i < users.length ? users[i].id : undefined, badge: `OP${pad(i + 1, 3)}`,
