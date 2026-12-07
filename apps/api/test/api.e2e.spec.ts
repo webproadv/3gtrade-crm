@@ -1326,6 +1326,35 @@ describe('call center: lead, agenda, dati di esempio', () => {
     expect((await tryCall('2030-04-04T09:00:00Z')).status).toBe(201);
   });
 
+  it('chiamata con appuntamento: slot creato subito, lead assegnato al venditore, personale non sovrapponibile', async () => {
+    const rep = (await as('rep2').get('/auth/me')).body.id;
+    const ag = await as('admin').post('/records/Agents', {
+      data: { name: 'Consulente Due', user_id: rep, work_start: '09:00', work_end: '18:00', regions: ['Lombardia'] },
+    });
+    expect(ag.status).toBe(201);
+    const ap = await outcomeId('Fissato appuntamento');
+    const lead = await as('cc').post('/records/Leads', { data: { first_name: 'Slot', last_name: 'Sincrono', lead_region: 'Lombardia' } });
+    const call = await as('cc').post('/records/Calls', { data: { lead_id: lead.body.id, outcome_id: ap, agent_id: rep, appointment_at: '2030-05-07T08:00:00Z' } });
+    expect(call.status).toBe(201);
+    // lo slot esiste già alla risposta, con call_id, e il lead è visibile al venditore
+    const slots = (await as('admin').get('/records/AgentSlots?pageSize=200')).body.items.filter((x: any) => x.data.call_id === call.body.id);
+    expect(slots).toHaveLength(1);
+    expect((await as('rep2').get(`/records/Leads/${lead.body.id}`)).status).toBe(200);
+    // il consulente non può inserire uno slot personale sopra l'appuntamento
+    const over = await as('rep2').post('/records/AgentSlots', { data: { subject: 'Personale', agent_id: ag.body.id, slot_type: 'Personale', start: '2030-05-07T08:30:00Z', end: '2030-05-07T09:30:00Z' } });
+    expect(over.status).toBe(400);
+    // lo stesso slot non si prenota due volte (due chiamate in parallelo)
+    const l2 = await as('cc').post('/records/Leads', { data: { first_name: 'Slot', last_name: 'Doppio', lead_region: 'Lombardia' } });
+    const l3 = await as('cc').post('/records/Leads', { data: { first_name: 'Slot', last_name: 'Triplo', lead_region: 'Lombardia' } });
+    const mk = (l: any) => as('cc').post('/records/Calls', { data: { lead_id: l.body.id, outcome_id: ap, agent_id: rep, appointment_at: '2030-05-08T08:00:00Z' } });
+    const res = await Promise.all([mk(l2), mk(l3)]);
+    expect(res.map((r) => r.status).sort()).toEqual([201, 400]);
+    // eliminando la chiamata sparisce anche lo slot
+    expect((await as('admin').del(`/records/Calls/${call.body.id}`)).status).toBeLessThan(300);
+    const after = (await as('admin').get('/records/AgentSlots?pageSize=200')).body.items.filter((x: any) => x.data.call_id === call.body.id);
+    expect(after).toHaveLength(0);
+  });
+
   it('il pulsante "dati di esempio" è solo per l\'amministratore e non duplica', async () => {
     expect((await as('rep1').post('/admin/sample-data', { password: 'password123' })).status).toBe(403);
     expect((await as('admin').post('/admin/sample-data', { password: 'corta' })).status).toBe(400);

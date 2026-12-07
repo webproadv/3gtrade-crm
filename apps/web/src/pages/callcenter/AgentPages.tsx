@@ -137,7 +137,7 @@ export function AgentCalendar() {
     })
     .sort((a, b) => String(a.data.start).localeCompare(String(b.data.start)));
   const agentName = (id: unknown) => agents.find((a) => a.id === id)?.label ?? '';
-  const forDay = (d: Date) => visible.filter((s) => dayKey(new Date(String(s.data.start))) === dayKey(d) || new Date(String(s.data.start)).toDateString() === d.toDateString());
+  const forDay = (d: Date) => visible.filter((s) => new Date(String(s.data.start)).toDateString() === d.toDateString());
   const shift = (n: number) => setCursor((c) => (view === 'mese' ? new Date(c.getFullYear(), c.getMonth() + n, 1) : addDays(c, view === 'giorno' ? n : 7 * n)));
   const dayHidden = (d: Date) => hidden.has(DAYS[d.getDay()].toLowerCase());
   const chip = (s: CrmRecord) => (

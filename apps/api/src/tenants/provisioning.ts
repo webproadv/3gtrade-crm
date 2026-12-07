@@ -231,6 +231,14 @@ export async function ensureStandardModules(pool: Pool): Promise<string[]> {
         }
       }
       if (await ensureCentralino(tx, t.id)) added.push(`${t.slug}: profilo e ruolo Centralino`);
+      // agende: ogni slot è visibile al suo consulente e al centralino (non ai colleghi); lo slot appartiene al consulente dell'agenda
+      await tx.query(`UPDATE modules SET sharing = 'private' WHERE name = 'AgentSlots' AND sharing = 'public_read'`);
+      await tx.query(
+        `UPDATE records s SET owner_id = (a.data->>'user_id')::uuid
+           FROM records a
+          WHERE s.module = 'AgentSlots' AND a.module = 'Agents' AND a.id::text = s.data->>'agent_id'
+            AND a.data->>'user_id' IS NOT NULL AND s.owner_id <> (a.data->>'user_id')::uuid`,
+      );
       // esiti call center salvati prima delle sigle TNC: si aggiornano una sola volta
       const adminForOutcomes = (await tx.query(`SELECT id FROM users WHERE is_admin AND active ORDER BY created_at LIMIT 1`)).rows[0];
       if (adminForOutcomes && existing.has('CallOutcomes') && (await seedCallOutcomes(tx, t.id, adminForOutcomes.id))) {
