@@ -49,7 +49,7 @@ export async function topUpDemoData(pool: Pool, tenantId: string, password = 'de
       const id: string = (
         await client.query(
           `INSERT INTO records (tenant_id, module, label, owner_id, data, created_by) VALUES ($1, $2, $3, $4, $5, $4) RETURNING id`,
-          [tenantId, module, computeLabel(labelFields[module], data), ownerId, JSON.stringify(data)],
+          [tenantId, module, computeLabel(labelFields[module], data), ownerId, JSON.stringify({ ...data, _sample: true })],
         )
       ).rows[0].id;
       added[module] = (added[module] ?? 0) + 1;
@@ -166,7 +166,7 @@ export async function topUpDemoData(pool: Pool, tenantId: string, password = 'de
       if (repRole) {
         const need = (await client.query(`SELECT count(*)::int AS n FROM records WHERE module = 'Agents' AND deleted_at IS NULL AND NOT (data ? 'user_id')`)).rows[0].n as number;
         const free = (await client.query(
-          `SELECT u.id, u.first_name, u.last_name FROM users u WHERE u.role_id = $1 AND NOT EXISTS (
+          `SELECT u.id, u.first_name, u.last_name FROM users u WHERE u.role_id = $1 AND u.active AND NOT EXISTS (
              SELECT 1 FROM records r WHERE r.module = 'Agents' AND r.deleted_at IS NULL AND r.data->>'user_id' = u.id::text) ORDER BY u.created_at`,
           [repRole],
         )).rows as { id: string; first_name: string; last_name: string }[];
@@ -241,4 +241,22 @@ export async function topUpDemoData(pool: Pool, tenantId: string, password = 'de
     client.release();
   }
   return added;
+}
+
+/** Elimina i record di esempio (marcati `_sample`) e disattiva i consulenti di prova; i dati reali non si toccano. */
+export async function removeSampleData(pool: Pool, tenantId: string): Promise<{ records: number; users: number }> {
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+    await client.query(`SELECT set_config('app.tenant_id', $1, true)`, [tenantId]);
+    const r = await client.query(`UPDATE records SET deleted_at = now() WHERE deleted_at IS NULL AND data->>'_sample' = 'true'`);
+    const u = await client.query(`UPDATE users SET active = false WHERE active AND email ~ '^consulente[0-9]+@3gtrade\\.local$'`);
+    await client.query('COMMIT');
+    return { records: r.rowCount ?? 0, users: u.rowCount ?? 0 };
+  } catch (e) {
+    await client.query('ROLLBACK');
+    throw e;
+  } finally {
+    client.release();
+  }
 }
