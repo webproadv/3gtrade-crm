@@ -3,7 +3,8 @@ import { z } from 'zod';
 import { AuthInfo } from '../auth/auth.types';
 import { Auth } from '../auth/decorators';
 import { parseBody } from '../common/validation';
-import { Tx } from '../db/database.service';
+import { DatabaseService, Tx } from '../db/database.service';
+import { topUpDemoData } from '../tenants/demo-extras';
 import { FIELD_TYPES } from '../metadata/field-types';
 import { SecurityContext } from '../security/security-context';
 import { ScopeService } from '../security/scope.service';
@@ -80,6 +81,7 @@ export class AdminController {
   constructor(
     private readonly scope: ScopeService,
     private readonly admin: AdminService,
+    private readonly db: DatabaseService,
   ) {}
 
   private run<T>(auth: AuthInfo, fn: (tx: Tx, sec: SecurityContext) => Promise<T>) {
@@ -87,6 +89,15 @@ export class AdminController {
       assertAdmin(sec);
       return fn(tx, sec);
     });
+  }
+
+  /** Porta ogni modulo ad almeno 10 record di esempio (senza duplicare quelli esistenti). */
+  @Post('sample-data')
+  async sampleData(@Auth() a: AuthInfo, @Body() body: unknown) {
+    const { password } = parseBody(z.object({ password: z.string().min(8, 'minimo 8 caratteri') }), body);
+    await this.run(a, async () => undefined);
+    const added = await topUpDemoData(this.db.pool, a.tenantId, password);
+    return { added };
   }
 
   @Get('users')

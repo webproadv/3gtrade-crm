@@ -1326,6 +1326,18 @@ describe('call center: lead, agenda, dati di esempio', () => {
     expect((await tryCall('2030-04-04T09:00:00Z')).status).toBe(201);
   });
 
+  it('il pulsante "dati di esempio" è solo per l\'amministratore e non duplica', async () => {
+    expect((await as('rep1').post('/admin/sample-data', { password: 'password123' })).status).toBe(403);
+    expect((await as('admin').post('/admin/sample-data', { password: 'corta' })).status).toBe(400);
+    const r1 = await as('admin').post('/admin/sample-data', { password: 'password123' });
+    expect(r1.status).toBe(201);
+    const n1 = (await as('admin').get('/records/Agents?pageSize=200')).body.total;
+    expect(n1).toBeGreaterThanOrEqual(10);
+    const r2 = await as('admin').post('/admin/sample-data', { password: 'password123' });
+    expect(Object.keys(r2.body.added)).toHaveLength(0);
+    expect((await as('admin').get('/records/Agents?pageSize=200')).body.total).toBe(n1);
+  });
+
   it('i dati di esempio portano ogni modulo ad almeno 10 record', async () => {
     const tenant = (await pool.query(`SELECT id FROM tenants WHERE slug = 'acme'`)).rows[0].id;
     await topUpDemoData(pool, tenant);
