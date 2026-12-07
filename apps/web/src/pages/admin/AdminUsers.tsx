@@ -167,6 +167,18 @@ export function AdminUsers() {
           }
         >
           Carica dati di esempio
+        </button>{' '}
+        <button
+          className="danger"
+          onClick={() => {
+            if (!window.confirm('Eliminare tutti i dati di esempio? I record inseriti da te non vengono toccati.')) return;
+            void run(async () => {
+              const r = await api<{ records: number; users: number }>('/admin/sample-data', { method: 'DELETE' });
+              setSampleMsg(`Eliminati ${r.records} record di esempio e disattivati ${r.users} consulenti di prova.`);
+            });
+          }}
+        >
+          Elimina dati di esempio
         </button>
       </section>
     </div>

@@ -1329,6 +1329,7 @@ describe('call center: lead, agenda, dati di esempio', () => {
   it('il pulsante "dati di esempio" è solo per l\'amministratore e non duplica', async () => {
     expect((await as('rep1').post('/admin/sample-data', { password: 'password123' })).status).toBe(403);
     expect((await as('admin').post('/admin/sample-data', { password: 'corta' })).status).toBe(400);
+    const base = (await as('admin').get('/records/Agents?pageSize=200')).body.total;
     const r1 = await as('admin').post('/admin/sample-data', { password: 'password123' });
     expect(r1.status).toBe(201);
     const n1 = (await as('admin').get('/records/Agents?pageSize=200')).body.total;
@@ -1336,6 +1337,17 @@ describe('call center: lead, agenda, dati di esempio', () => {
     const r2 = await as('admin').post('/admin/sample-data', { password: 'password123' });
     expect(Object.keys(r2.body.added)).toHaveLength(0);
     expect((await as('admin').get('/records/Agents?pageSize=200')).body.total).toBe(n1);
+    // eliminazione: solo i dati di esempio, non quelli inseriti a mano
+    const real = await as('admin').post('/records/Accounts', { data: { name: 'Cliente vero SRL' } });
+    expect((await as('rep1').del('/admin/sample-data')).status).toBe(403);
+    const del = await as('admin').del('/admin/sample-data');
+    expect(del.status).toBe(200);
+    expect(del.body.records).toBeGreaterThan(10);
+    expect((await as('admin').get('/records/Agents?pageSize=200')).body.total).toBe(base);
+    expect((await as('admin').get(`/records/Accounts/${real.body.id}`)).status).toBe(200);
+    const again = await as('admin').post('/admin/sample-data', { password: 'password123' });
+    expect(again.status).toBe(201);
+    expect((await as('admin').get('/records/Agents?pageSize=200')).body.total).toBeGreaterThanOrEqual(10);
   });
 
   it('i dati di esempio portano ogni modulo ad almeno 10 record', async () => {
