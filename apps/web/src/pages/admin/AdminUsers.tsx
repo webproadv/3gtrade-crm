@@ -23,6 +23,8 @@ export function AdminUsers() {
   const [error, setError] = useState('');
   const [samplePwd, setSamplePwd] = useState('');
   const [sampleMsg, setSampleMsg] = useState('');
+  const [cleanup, setCleanup] = useState<null | { keepUsers: string[]; removeUsers: string[]; records: Record<string, number>; totalRecords: number }>(null);
+  const [confirmText, setConfirmText] = useState('');
   const [form, setForm] = useState({ firstName: '', lastName: '', email: '', password: '', roleId: '', isAdmin: false });
 
   const load = async () => {
@@ -180,6 +182,46 @@ export function AdminUsers() {
         >
           Elimina dati di esempio
         </button>
+      </section>
+      <section className="card">
+        <h2>Pulizia completa</h2>
+        <p className="muted">
+          Tiene solo gli utenti con email @3gtrade.it ed elimina tutti gli altri utenti e <strong>tutti i record di tutti i moduli</strong>. Ruoli, profili,
+          moduli, campi e workflow restano. L’operazione è definitiva.
+        </p>
+        <button onClick={() => run(async () => setCleanup(await api('/admin/cleanup')))}>Mostra cosa verrà eliminato</button>
+        {cleanup && (
+          <div style={{ marginTop: 12 }}>
+            <p>
+              <strong>Utenti che restano ({cleanup.keepUsers.length}):</strong> {cleanup.keepUsers.join(', ') || '—'}
+            </p>
+            <p>
+              <strong>Utenti eliminati ({cleanup.removeUsers.length}):</strong> {cleanup.removeUsers.join(', ') || '—'}
+            </p>
+            <p>
+              <strong>Record eliminati ({cleanup.totalRecords}):</strong>{' '}
+              {Object.entries(cleanup.records).map(([m, n]) => `${m} ${n}`).join(' · ') || '—'}
+            </p>
+            <label>
+              Per confermare scrivi ELIMINA{' '}
+              <input value={confirmText} onChange={(e) => setConfirmText(e.target.value)} />
+            </label>{' '}
+            <button
+              className="danger"
+              disabled={confirmText !== 'ELIMINA'}
+              onClick={() =>
+                run(async () => {
+                  const r = await api<{ records: number; users: number }>('/admin/cleanup', { method: 'POST', body: { confirm: 'ELIMINA' } });
+                  setSampleMsg(`Pulizia eseguita: eliminati ${r.records} record e ${r.users} utenti.`);
+                  setCleanup(null);
+                  setConfirmText('');
+                })
+              }
+            >
+              Elimina definitivamente
+            </button>
+          </div>
+        )}
       </section>
     </div>
   );

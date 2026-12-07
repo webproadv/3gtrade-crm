@@ -4,6 +4,7 @@ import { AuthInfo } from '../auth/auth.types';
 import { Auth } from '../auth/decorators';
 import { parseBody } from '../common/validation';
 import { DatabaseService, Tx } from '../db/database.service';
+import { purgeCleanup, previewCleanup } from '../tenants/cleanup';
 import { removeSampleData, topUpDemoData } from '../tenants/demo-extras';
 import { FIELD_TYPES } from '../metadata/field-types';
 import { SecurityContext } from '../security/security-context';
@@ -98,6 +99,21 @@ export class AdminController {
     await this.run(a, async () => undefined);
     const added = await topUpDemoData(this.db.pool, a.tenantId, password);
     return { added };
+  }
+
+  /** Anteprima della pulizia completa: utenti e record che verrebbero tolti. */
+  @Get('cleanup')
+  async cleanupPreview(@Auth() a: AuthInfo) {
+    await this.run(a, async () => undefined);
+    return previewCleanup(this.db.pool, a.tenantId, '3gtrade.it');
+  }
+
+  /** Pulizia completa e definitiva: tiene solo gli utenti @3gtrade.it, toglie tutti i record. */
+  @Post('cleanup')
+  async cleanup(@Auth() a: AuthInfo, @Body() body: unknown) {
+    parseBody(z.object({ confirm: z.literal('ELIMINA') }), body);
+    await this.run(a, async () => undefined);
+    return purgeCleanup(this.db.pool, a.tenantId, '3gtrade.it', a.userId);
   }
 
   /** Elimina solo i dati di esempio caricati con il pulsante. */
