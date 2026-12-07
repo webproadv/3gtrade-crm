@@ -1392,10 +1392,16 @@ describe('pulizia completa', () => {
 
     const after = await as('cleanAdmin').get('/admin/cleanup');
     expect(after.body.totalRecords).toBe(0);
+    expect((await as('cleanAdmin').get('/records/CallOutcomes?pageSize=200')).body.total).toBeGreaterThanOrEqual(19);
     expect(after.body.removeUsers).toEqual([]);
     expect(after.body.keepUsers).toHaveLength(2);
     expect((await as('cleanAdmin').get('/records/Accounts')).body.total).toBe(0);
     // si può ripartire: nuovo record e nuova numerazione
     expect((await as('cleanAdmin').post('/records/Accounts', { data: { name: 'Nuovo cliente' } })).status).toBe(201);
+    // dopo la pulizia il pulsante dei dati di esempio deve funzionare di nuovo
+    const reload = await as('cleanAdmin').post('/admin/sample-data', { password: 'password123' });
+    expect(reload.status).toBe(201);
+    expect((await as('cleanAdmin').get('/records/Agents?pageSize=200')).body.total).toBeGreaterThanOrEqual(10);
+    expect((await as('cleanAdmin').get('/records/Leads?pageSize=200')).body.total).toBeGreaterThanOrEqual(10);
   });
 });
