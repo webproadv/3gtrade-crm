@@ -34,7 +34,7 @@ const at = (days: number, hour: number, minute = 0) => {
   return d.toISOString();
 };
 
-export async function topUpDemoData(pool: Pool, tenantId: string): Promise<Record<string, number>> {
+export async function topUpDemoData(pool: Pool, tenantId: string, password = 'demo1234'): Promise<Record<string, number>> {
   const client = await pool.connect();
   const added: Record<string, number> = {};
   try {
@@ -170,7 +170,7 @@ export async function topUpDemoData(pool: Pool, tenantId: string): Promise<Recor
              SELECT 1 FROM records r WHERE r.module = 'Agents' AND r.deleted_at IS NULL AND r.data->>'user_id' = u.id::text) ORDER BY u.created_at`,
           [repRole],
         )).rows as { id: string; first_name: string; last_name: string }[];
-        const hash = await bcrypt.hash('demo1234', 10);
+        const hash = await bcrypt.hash(password, 10);
         for (let i = free.length; i < need; i++) {
           const first = pick(FIRST, i + 3), last = pick(LAST, i + 5);
           const email = `consulente${pad(i + 1, 2)}@3gtrade.local`;

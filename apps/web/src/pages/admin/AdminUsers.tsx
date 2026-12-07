@@ -21,6 +21,8 @@ export function AdminUsers() {
   const [users, setUsers] = useState<User[]>([]);
   const [roles, setRoles] = useState<Role[]>([]);
   const [error, setError] = useState('');
+  const [samplePwd, setSamplePwd] = useState('');
+  const [sampleMsg, setSampleMsg] = useState('');
   const [form, setForm] = useState({ firstName: '', lastName: '', email: '', password: '', roleId: '', isAdmin: false });
 
   const load = async () => {
@@ -140,6 +142,33 @@ export function AdminUsers() {
         </div>
         <button className="primary">Crea utente</button>
       </form>
+      <section className="card">
+        <h2>Dati di esempio</h2>
+        <p className="muted">
+          Porta ogni modulo (clienti, lead, agenti con agenda, chiamate, zone…) ad almeno 10 record di esempio, senza duplicare quelli già presenti.
+          Crea anche utenti consulente di prova (consulente01@3gtrade.local…), uno per agente, con la password indicata.
+        </p>
+        {sampleMsg && <div className="notice">{sampleMsg}</div>}
+        <div className="form-grid">
+          <label>
+            Password dei consulenti di prova
+            <input type="password" value={samplePwd} minLength={8} onChange={(e) => setSamplePwd(e.target.value)} />
+          </label>
+        </div>
+        <button
+          className="primary"
+          disabled={samplePwd.length < 8}
+          onClick={() =>
+            run(async () => {
+              const r = await api<{ added: Record<string, number> }>('/admin/sample-data', { method: 'POST', body: { password: samplePwd } });
+              const n = Object.values(r.added).reduce((a, b) => a + b, 0);
+              setSampleMsg(n ? `Aggiunti ${n} record di esempio in ${Object.keys(r.added).length} moduli.` : 'Ogni modulo ha già almeno 10 record.');
+            })
+          }
+        >
+          Carica dati di esempio
+        </button>
+      </section>
     </div>
   );
 }
