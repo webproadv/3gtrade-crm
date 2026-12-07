@@ -15,7 +15,7 @@ export async function loadAll(module: string, extra: Record<string, unknown> = {
 export const when = (v: unknown) =>
   v ? new Date(String(v)).toLocaleString('it-IT', { dateStyle: 'short', timeStyle: 'short' }) : '';
 
-export const dayKey = (d: Date) => d.toISOString().slice(0, 10);
+export const dayKey = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 
 /** Elenco di valori separati da virgola → insieme in minuscolo (per i filtri operatore). */
 export const csv = (v: unknown) =>

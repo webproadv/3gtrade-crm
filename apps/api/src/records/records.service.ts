@@ -284,7 +284,12 @@ export class RecordsService {
     await this.checkReferences(tx, fields, data);
     if (module === 'Calls') await checkCall(tx, data);
     if (module === 'AgentSlots') await checkAgentSlot(tx, data, { userId: sec.userId, privileged: sec.isAdmin || !!sec.modules.AgentSlots?.viewAll });
-    const ownerId = body.ownerId ? await this.checkOwner(tx, body.ownerId) : sec.userId;
+    let ownerId = body.ownerId ? await this.checkOwner(tx, body.ownerId) : sec.userId;
+    if (module === 'AgentSlots' && !body.ownerId) {
+      // lo slot appartiene al consulente dell'agenda: così lo vede (e solo lui, con il centralino) anche se lo ha inserito il centralino
+      const au = (await tx.query(`SELECT data->>'user_id' AS u FROM records WHERE id = $1 AND module = 'Agents'`, [data.agent_id])).rows[0]?.u;
+      if (au) ownerId = au;
+    }
     const label = computeLabel(mod.labelFields, data);
 
     const row = (
@@ -295,6 +300,7 @@ export class RecordsService {
       )
     ).rows[0];
     await this.history(tx, sec, row.id, 'create', data);
+    if (module === 'Calls') await this.bookCallSlot(tx, sec, row.id, data);
     await enqueueEvent(tx, sec.tenantId, 'record.created', { module, recordId: row.id, userId: sec.userId, data, viaWorkflow: sec.viaWorkflow });
     await this.afterWrite(tx, sec, module, row.id, null, data);
     return this.get(tx, sec, module, row.id);
@@ -356,6 +362,53 @@ export class RecordsService {
     await this.afterWrite(tx, sec, module, row.id, row.data, next);
   }
 
+  /** Chiamata con esito "Appuntamento": slot in agenda del consulente e lead assegnato a lui (stessa transazione della chiamata). */
+  private async bookCallSlot(tx: Tx, sec: SecurityContext, callId: string, data: Record<string, unknown>) {
+    if (!data.agent_id || !data.appointment_at) return;
+    const outcome = (await tx.query(`SELECT data FROM records WHERE id = $1 AND module = 'CallOutcomes'`, [data.outcome_id])).rows[0];
+    if (outcome?.data?.effect !== 'Appuntamento') return;
+    const agent = (
+      await tx.query(`SELECT id FROM records WHERE module = 'Agents' AND deleted_at IS NULL AND data->>'user_id' = $1 LIMIT 1`, [data.agent_id])
+    ).rows[0];
+    if (!agent) return;
+    const who = (await tx.query(`SELECT label FROM records WHERE id = $1`, [data.lead_id ?? data.contact_id])).rows[0]?.label ?? 'contatto';
+    const start = new Date(String(data.appointment_at));
+    const slot = {
+      subject: `Appuntamento: ${who}`,
+      agent_id: agent.id,
+      slot_type: 'Appuntamento',
+      start: start.toISOString(),
+      end: new Date(start.getTime() + 3600 * 1000).toISOString(),
+      ...(data.lead_id ? { lead_id: data.lead_id } : {}),
+      call_id: callId,
+    };
+    const slotRow = (
+      await tx.query<Row>(
+        `INSERT INTO records (tenant_id, module, label, owner_id, data, created_by) VALUES ($1, 'AgentSlots', $2, $3, $4, $5) RETURNING id`,
+        [sec.tenantId, slot.subject, data.agent_id, JSON.stringify(slot), sec.userId],
+      )
+    ).rows[0];
+    await this.history(tx, sec, slotRow.id, 'create', slot);
+    if (data.lead_id) {
+      const lead = (await tx.query(`SELECT owner_id FROM records WHERE id = $1 AND module = 'Leads'`, [data.lead_id])).rows[0];
+      if (lead && lead.owner_id !== data.agent_id) {
+        await tx.query(`UPDATE records SET owner_id = $2, updated_at = now() WHERE id = $1`, [data.lead_id, data.agent_id]);
+        await this.history(tx, sec, String(data.lead_id), 'update', { ownerId: [lead.owner_id, data.agent_id] });
+      }
+    }
+  }
+
+  /** Regole sugli slot dell'agenda: il centralino gestisce gli appuntamenti, il consulente solo i propri slot personali. */
+  private slotActor(sec: SecurityContext) {
+    return { userId: sec.userId, privileged: sec.isAdmin || !!sec.modules.AgentSlots?.viewAll };
+  }
+  private assertSlotEditable(sec: SecurityContext, slotType: unknown) {
+    if (sec.isAdmin) return;
+    const priv = !!sec.modules.AgentSlots?.viewAll;
+    if (slotType === 'Personale' && priv) throw new ForbiddenException('Slot personale del consulente: solo lui può modificarlo o eliminarlo');
+    if (slotType !== 'Personale' && !priv) throw new ForbiddenException('Gli appuntamenti sono gestiti dal centralino');
+  }
+
   async update(
     tx: Tx,
     sec: SecurityContext,
@@ -391,6 +444,13 @@ export class RecordsService {
       next[k] = v;
     }
     this.checkRules(module, next);
+    if (module === 'AgentSlots') {
+      this.assertSlotEditable(sec, row.data.slot_type);
+      if (['start', 'end', 'agent_id', 'slot_type', 'lead_id'].some((k) => k in changes)) await checkAgentSlot(tx, next, this.slotActor(sec), id);
+    }
+    if (module === 'Calls' && ['outcome_id', 'agent_id', 'appointment_at', 'callback_at', 'lead_id', 'contact_id'].some((k) => k in changes)) {
+      throw new FieldValidationError({ outcome_id: 'esito, data e agente di una chiamata registrata non si modificano: registra una nuova chiamata o sposta lo slot in agenda' });
+    }
     let ownerId = row.owner_id;
     if (body.ownerId && body.ownerId !== row.owner_id) {
       ownerId = await this.checkOwner(tx, body.ownerId);
@@ -412,7 +472,12 @@ export class RecordsService {
     const { mod } = await this.context(tx, sec, module, 'delete');
     const row = await this.load(tx, module, id);
     if (!canAccessRecord(sec, mod.sharing, row.owner_id, 'write', mod.name)) throw new ForbiddenException('Record non eliminabile');
+    if (module === 'AgentSlots') this.assertSlotEditable(sec, row.data.slot_type);
     await tx.query(`UPDATE records SET deleted_at = now() WHERE id = $1`, [id]);
+    if (module === 'Calls') {
+      // l'appuntamento preso con questa chiamata torna libero in agenda
+      await tx.query(`UPDATE records SET deleted_at = now() WHERE module = 'AgentSlots' AND deleted_at IS NULL AND data->>'call_id' = $1`, [id]);
+    }
     await this.history(tx, sec, id, 'delete', {});
     await enqueueEvent(tx, sec.tenantId, 'record.deleted', { module, recordId: id, userId: sec.userId, viaWorkflow: sec.viaWorkflow });
     await this.afterWrite(tx, sec, module, id, row.data, null);

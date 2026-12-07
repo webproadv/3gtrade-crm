@@ -51,26 +51,7 @@ export class CallOutcomeHandler implements EventHandler {
 
     if (effect === 'Appuntamento') {
       await addActivity(`Appuntamento: ${who}`, 'Appuntamento', d.appointment_at, d.agent_id ?? call.owner_id);
-      // se l'utente scelto è anche un agente dell'agenda, l'appuntamento compare in calendario e lavagna
-      const agent = (
-        await tx.query(`SELECT id, label FROM records WHERE module = 'Agents' AND deleted_at IS NULL AND data->>'user_id' = $1 LIMIT 1`, [d.agent_id])
-      ).rows[0];
-      if (agent) {
-        const start = new Date(d.appointment_at);
-        const slot = {
-          subject: `Appuntamento: ${who}`,
-          agent_id: agent.id,
-          slot_type: 'Appuntamento',
-          start: start.toISOString(),
-          end: new Date(start.getTime() + 3600 * 1000).toISOString(),
-          ...(d.lead_id ? { lead_id: d.lead_id } : {}),
-          call_id: recordId,
-        };
-        await tx.query(
-          `INSERT INTO records (tenant_id, module, label, owner_id, data, created_by) VALUES ($1, 'AgentSlots', $2, $3, $4, $5)`,
-          [event.tenantId, slot.subject, d.agent_id ?? call.owner_id, JSON.stringify(slot), userId ?? call.owner_id],
-        );
-      }
+      // lo slot in agenda e l'assegnazione del lead al consulente avvengono nella stessa transazione della chiamata (RecordsService)
     } else if (effect === 'Richiamare') {
       await addActivity(`Richiamare: ${who}`, 'Chiamata', d.callback_at, call.owner_id);
     } else if (effect === 'Non risponde') {

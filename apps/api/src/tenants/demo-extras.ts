@@ -238,6 +238,12 @@ export async function topUpDemoData(pool: Pool, tenantId: string, password = 'de
         });
       }
     }
+    // gli slot dei dati di esempio appartengono al consulente dell'agenda (come quelli presi dal centralino)
+    await client.query(
+      `UPDATE records s SET owner_id = (a.data->>'user_id')::uuid FROM records a
+        WHERE s.module = 'AgentSlots' AND a.module = 'Agents' AND a.id::text = s.data->>'agent_id'
+          AND a.data->>'user_id' IS NOT NULL AND s.owner_id <> (a.data->>'user_id')::uuid`,
+    );
     await client.query('COMMIT');
   } catch (e) {
     await client.query('ROLLBACK');

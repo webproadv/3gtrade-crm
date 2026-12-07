@@ -670,7 +670,7 @@ export const STANDARD_MODULES: StandardModule[] = [
     labelSingular: 'Impegno agente',
     icon: 'calendar',
     labelFields: ['subject'],
-    sharing: 'public_read',
+    sharing: 'private',
     inheritPermissionsFrom: 'Activities',
     fields: [
       { name: 'subject', label: 'Oggetto', type: 'text', block: 'Impegno', required: true, inList: true },

@@ -36,6 +36,7 @@ export async function checkCall(tx: Tx, data: Record<string, unknown>) {
         await tx.query(`SELECT id FROM records WHERE module = 'Agents' AND deleted_at IS NULL AND data->>'user_id' = $1 LIMIT 1`, [data.agent_id])
       ).rows[0];
       if (ag) {
+        await lockAgent(tx, ag.id);
         const start = new Date(String(data.appointment_at));
         const e = await bookingErrors(tx, { agentId: ag.id, start: start.toISOString(), end: new Date(start.getTime() + 3600000).toISOString(), leadId: data.lead_id });
         const msg = e.start ?? e.end ?? e.agent_id;
@@ -46,6 +47,11 @@ export async function checkCall(tx: Tx, data: Record<string, unknown>) {
   if (effect === 'Richiamare' && !data.callback_at) errors.callback_at = 'indica quando richiamare';
   if (outcome?.label === 'Non idoneo' && !data.reason) errors.reason = 'seleziona la motivazione';
   if (Object.keys(errors).length) throw new FieldValidationError(errors);
+}
+
+/** Serializza le prenotazioni dello stesso agente: due richieste contemporanee non possono occupare la stessa fascia. */
+export async function lockAgent(tx: Tx, agentRecordId: string) {
+  await tx.query(`SELECT pg_advisory_xact_lock(hashtext($1))`, [`agent-slot:${agentRecordId}`]);
 }
 
 const TZ = 'Europe/Rome';
@@ -150,7 +156,20 @@ export async function checkAgentSlot(
     if (agent?.data?.user_id !== actor.userId) errors.agent_id = 'puoi inserire slot solo nella tua agenda';
   }
   if (!Object.keys(errors).length && data.slot_type === 'Appuntamento' && data.start && data.end) {
+    await lockAgent(tx, String(data.agent_id));
     errors = await bookingErrors(tx, { agentId: String(data.agent_id), start: String(data.start), end: String(data.end), leadId: data.lead_id, ignoreSlotId });
+  } else if (!Object.keys(errors).length && data.slot_type === 'Personale' && data.start && data.end) {
+    // lo slot personale non può coprire un appuntamento già fissato dal centralino
+    await lockAgent(tx, String(data.agent_id));
+    const busy = (
+      await tx.query(
+        `SELECT 1 FROM records WHERE module = 'AgentSlots' AND deleted_at IS NULL AND data->>'agent_id' = $1
+            AND data->>'slot_type' IN ('Appuntamento', 'Trasferta') AND id <> coalesce($4::uuid, '00000000-0000-0000-0000-000000000000')
+            AND (data->>'start')::timestamptz < $3::timestamptz AND (data->>'end')::timestamptz > $2::timestamptz LIMIT 1`,
+        [data.agent_id, new Date(String(data.start)).toISOString(), new Date(String(data.end)).toISOString(), ignoreSlotId ?? null],
+      )
+    ).rows[0];
+    if (busy) errors.start = 'in questa fascia hai già un appuntamento fissato: non puoi renderla personale';
   } else if (agent?.data?.agenda_read_only === true && data.slot_type !== 'Personale') {
     errors.agent_id = 'l’agenda di questo agente è in sola lettura';
   }
