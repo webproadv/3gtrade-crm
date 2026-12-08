@@ -6,7 +6,7 @@ import { AdminUsers } from './pages/admin/AdminUsers';
 import { AdminWorkflows } from './pages/admin/AdminWorkflows';
 import { WorkflowEditor } from './pages/admin/WorkflowEditor';
 import { Calendar } from './pages/Calendar';
-import { CallCenter, CallPage } from './pages/CallCenter';
+import { CallCenter, CallDetail, CallPage } from './pages/CallCenter';
 import { AgentBoard, AgentCalendar, BoardReport } from './pages/callcenter/AgentPages';
 import { NewLead } from './pages/callcenter/NewLead';
 import { CallReports } from './pages/callcenter/Reports';
@@ -37,6 +37,7 @@ export function App() {
         <Route path="callcenter" element={<CallCenter />} />
         <Route path="callcenter/chiamata/:id" element={<CallPage />} />
         <Route path="callcenter/lead/:id" element={<CallPage kind="Leads" />} />
+        <Route path="callcenter/storico/:id" element={<CallDetail />} />
         <Route path="callcenter/nuovo-lead" element={<NewLead />} />
         <Route path="callcenter/riepilogo" element={<CallSummary />} />
         <Route path="callcenter/report" element={<CallReports />} />

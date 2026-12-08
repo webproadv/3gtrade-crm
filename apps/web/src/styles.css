@@ -426,3 +426,22 @@ label.inline { display: flex; align-items: center; gap: 8px; }
 .tnc-content { padding: 20px 28px; max-width: 1600px; margin: 0 auto; }
 .nav-tnc { border-left: 3px solid #3fa535; font-weight: 600; }
 @media print { .tnc-top { display: none !important; } }
+
+/* dashboard operatore TNC: tabelle con filtri in intestazione e cronistoria */
+.cc-scroll { overflow-x: auto; }
+.cc-table th { text-align: center; vertical-align: middle; }
+.cc-table td { vertical-align: middle; }
+.cc-center { text-align: center; }
+.cc-filter-row td { background: #f1f1f6; padding: 4px; vertical-align: top; }
+.cc-filter-row input:not([type=checkbox]), .cc-filter-row select { width: 100%; min-width: 90px; margin-bottom: 3px; }
+.cc-wa { display: block; font-size: 12px; white-space: nowrap; }
+.cc-filter-actions { white-space: nowrap; text-align: center; }
+.cc-reset { color: #b91c1c; }
+.cc-late > td { background: #fecaca; }
+.cc-actions { white-space: nowrap; text-align: center; }
+.cc-hist { background: #fff; border: 1px solid #555; border-radius: 3px; padding: 2px 6px; cursor: pointer; }
+.cc-hist[aria-expanded=true] { background: #333; }
+.cc-hist-row > td { background: #f8f8fb; padding: 6px 10px; }
+.cc-hist-title { text-align: center; background: #4338ca; color: #fff; font-weight: 600; padding: 4px; }
+.cc-hist-table { background: #fff; margin: 0; }
+.cc-eye { text-decoration: none; }
