@@ -35,6 +35,10 @@ services:
         sync: false
       - key: MAIL_FROM
         sync: false
+      # Riepilogo serale agli agenti: ora di Roma dalla quale parte (default 19, -1 = spento).
+      # Il link nelle mail usa l'indirizzo del servizio; per un dominio proprio impostare PUBLIC_URL.
+      - key: AGENT_DIGEST_HOUR
+        value: "19"
 
 databases:
   - name: 3gtrade-crm-db
