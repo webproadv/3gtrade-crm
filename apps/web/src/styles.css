@@ -475,3 +475,28 @@ label.inline { display: flex; align-items: center; gap: 8px; }
 .ag-board-t .ag-aff-open { background: #fed7aa; }
 .ag-board-t .ag-aff-closed { background: #d1d5db; }
 .ag-filter .cc-filter-actions label { display: grid; margin-bottom: 4px; }
+
+/* report call center stile TNC */
+.rp-menu { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 16px; }
+.rp-card { background: #fff; border: 1px solid #e5e5e5; border-radius: 10px; padding: 14px; text-align: center; }
+.rp-card h2 { font-size: 16px; margin: 0 0 8px; }
+.rp-icon { font-size: 44px; margin: 10px 0; }
+.rp-off { opacity: .55; }
+.primary-link { display: inline-block; background: #4338ca; color: #fff; padding: 6px 12px; border-radius: 4px; }
+.primary-link:hover { text-decoration: none; background: #3730a3; }
+.rp-filters { background: #f5f5fa; }
+.rp-tiles { display: flex; flex-wrap: wrap; gap: 6px; margin: 10px 0 4px; }
+.rp-tiles button { color: #fff; border: 2px solid transparent; border-radius: 4px; padding: 4px 8px; min-width: 98px; cursor: pointer; display: grid; text-align: center; }
+.rp-tiles button span { font-size: 11px; }
+.rp-tiles button.on { border-color: #111; box-shadow: 0 0 0 2px #fff inset; }
+.rp-charts { display: grid; grid-template-columns: repeat(auto-fit, minmax(340px, 1fr)); gap: 14px; margin: 14px 0; }
+.rp-chart { background: #fff; border: 1px solid #e5e5e5; border-radius: 8px; padding: 10px 12px; }
+.rp-chart h3 { font-size: 14px; margin: 0 0 8px; text-align: center; }
+.rp-chart ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; }
+.rp-chart li { display: grid; grid-template-columns: 38% 1fr 34px; gap: 8px; align-items: center; font-size: 12px; }
+.rp-l { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rp-bar { background: #eef0f6; border-radius: 3px; height: 14px; display: block; }
+.rp-bar i { display: block; height: 100%; background: #6366f1; border-radius: 3px; }
+.rp-chart li b { text-align: right; }
+.rp-matrix th, .rp-matrix td { text-align: center; white-space: nowrap; }
+@media print { .rp-filters, .rp-tiles { display: none; } }
