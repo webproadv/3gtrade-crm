@@ -6,7 +6,7 @@ export async function loadAll(module: string, extra: Record<string, unknown> = {
   const items: CrmRecord[] = [];
   for (let page = 1; ; page++) {
     const r = await api<ListResult>(`/records/${module}${qs({ pageSize: 200, page, ...extra })}`);
-    items.push(...r.items);
+    items.push(...r.items.map((i) => ({ ...i, refs: r.refs })));
     if (items.length >= r.total || r.items.length === 0) break;
   }
   return items;

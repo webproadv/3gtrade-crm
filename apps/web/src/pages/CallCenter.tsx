@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { Fragment, useCallback, useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { api, qs } from '../api';
 import { formatDate } from '../components/format';
@@ -6,48 +6,283 @@ import { useSession } from '../session';
 import type { CrmRecord, ListResult } from '../types';
 import { csv, loadAll, when } from './callcenter/common';
 
-function Table({ title, rows }: { title: string; rows: { id: string; cells: (string | JSX.Element)[] }[] }) {
+/** Riga normalizzata delle tre tabelle della dashboard (lead o contatto). */
+type Row = {
+  id: string;
+  path: string;
+  hist: { kind: 'lead' | 'contact'; id: string };
+  hot: boolean | null;
+  type: string;
+  name: string;
+  phone: string;
+  zip: string;
+  city: string;
+  province: string;
+  region: string;
+  product: string;
+  campaign: string;
+  source: string;
+  note: string;
+  at: Date | null; // data del richiamo o dell'inserimento (per filtro date)
+  late: boolean;
+};
+
+const EMPTY_FILTERS = { kind: '', name: '', type: '', city: '', province: '', region: '', from: '', to: '', product: '', campaign: '', source: '', note: '', whatsapp: false };
+type Filters = typeof EMPTY_FILTERS;
+
+const lc = (v: unknown) => String(Array.isArray(v) ? v.join(' ') : (v ?? '')).toLowerCase();
+
+function matches(r: Row, f: Filters) {
+  if (f.kind === 'caldo' && r.hot !== true) return false;
+  if (f.kind === 'freddo' && r.hot !== false) return false;
+  if (f.name && !lc(`${r.name} ${r.phone}`).includes(f.name.toLowerCase())) return false;
+  if (f.type && r.type !== f.type) return false;
+  if (f.city && !lc(`${r.city} ${r.zip}`).includes(f.city.toLowerCase())) return false;
+  if (f.province && !lc(r.province).includes(f.province.toLowerCase())) return false;
+  if (f.region && r.region !== f.region) return false;
+  if (f.from && (!r.at || r.at < new Date(f.from))) return false;
+  if (f.to && (!r.at || r.at > new Date(`${f.to}T23:59:59`))) return false;
+  if (f.product && !lc(r.product).includes(f.product.toLowerCase())) return false;
+  if (f.campaign && !lc(r.campaign).includes(f.campaign.toLowerCase())) return false;
+  if (f.source && !lc(r.source).includes(f.source.toLowerCase())) return false;
+  if (f.note && !lc(r.note).includes(f.note.toLowerCase())) return false;
+  if (f.whatsapp && !lc(`${r.source} ${r.note}`).includes('whatsapp')) return false;
+  return true;
+}
+
+/** Cronistoria del lead: righe delle chiamate già fatte, ognuna con l'occhio per il dettaglio come in TNC. */
+function HistoryTable({ calls }: { calls: CrmRecord[] }) {
+  return (
+    <table className="table cc-hist-table">
+      <thead>
+        <tr>
+          <th>Data chiamata</th>
+          <th>Minuti</th>
+          <th>Operatore</th>
+          <th>Esito</th>
+          <th>Data prossima attività</th>
+          <th>Note</th>
+          <th>Azioni</th>
+        </tr>
+      </thead>
+      <tbody>
+        {calls.length === 0 && (
+          <tr>
+            <td colSpan={7} className="muted">
+              Nessuna cronistoria da mostrare
+            </td>
+          </tr>
+        )}
+        {calls.map((h) => (
+          <tr key={h.id}>
+            <td>{when(h.data.call_start)}</td>
+            <td>{new Date(Number(h.data.duration_sec ?? 0) * 1000).toISOString().slice(11, 19)}</td>
+            <td>{h.refs?.users[h.ownerId] ?? ''}</td>
+            <td>{h.refs?.records[String(h.data.outcome_id)]?.label ?? ''}</td>
+            <td>{when(h.data.appointment_at || h.data.callback_at)}</td>
+            <td>{String(h.data.notes ?? '')}</td>
+            <td>
+              <Link className="cc-eye" to={`/callcenter/storico/${h.id}`} title="Dettaglio chiamata" aria-label="Dettaglio chiamata">
+                👁
+              </Link>
+            </td>
+          </tr>
+        ))}
+      </tbody>
+    </table>
+  );
+}
+
+function Table({
+  title,
+  rows,
+  variant,
+  regions,
+  callsOf,
+  zoneName,
+}: {
+  title: string;
+  rows: Row[];
+  variant: 'recall' | 'toCall';
+  regions: string[];
+  callsOf: (r: Row) => CrmRecord[];
+  zoneName?: string;
+}) {
+  const [draft, setDraft] = useState<Filters>(EMPTY_FILTERS);
+  const [applied, setApplied] = useState<Filters>(EMPTY_FILTERS);
+  const [open, setOpen] = useState<string | null>(null);
+  const shown = useMemo(() => rows.filter((r) => matches(r, applied)), [rows, applied]);
+  const setD = (k: keyof Filters) => (e: { target: { value: string; checked?: boolean; type?: string } }) =>
+    setDraft((p) => ({ ...p, [k]: e.target.type === 'checkbox' ? !!e.target.checked : e.target.value }));
+  const search = () => setApplied(draft);
+  const reset = () => {
+    setDraft(EMPTY_FILTERS);
+    setApplied(EMPTY_FILTERS);
+  };
+  const onKey = (e: React.KeyboardEvent) => {
+    if (e.key === 'Enter') search();
+  };
+  const cols = variant === 'recall' ? 10 : 10;
   return (
     <section className="cc-box" aria-label={title}>
       <div className="cc-box-head">
         <h2>{title}</h2>
-        <span>Risultati totali: {rows.length}</span>
+        <span>Risultati totali: {shown.length}</span>
       </div>
-      <table className="table">
-        <thead>
-          <tr>
-            <th>Nominativo</th>
-            <th>Telefono</th>
-            <th>Città</th>
-            <th>Quando</th>
-            <th>Note</th>
-            <th>Azioni</th>
-          </tr>
-        </thead>
-        <tbody>
-          {rows.length === 0 && (
+      <div className="cc-scroll">
+        <table className="table cc-table">
+          <thead>
             <tr>
-              <td colSpan={6} className="muted">
-                Nessun risultato.
+              <th>Tipo lead</th>
+              <th>Nominativo</th>
+              <th>{variant === 'recall' ? 'Città (Provincia)' : 'Città'}</th>
+              {variant === 'toCall' && <th>Provincia</th>}
+              <th>Regione</th>
+              {variant === 'recall' ? <th>Richiamare</th> : null}
+              <th>Ultimo prodotto di interesse</th>
+              <th>Ultima campagna</th>
+              <th>Ultima fonte</th>
+              {variant === 'recall' ? <th>Ultime note chiamata</th> : <th>Data inserimento lead</th>}
+              <th>Azioni</th>
+            </tr>
+            <tr className="cc-filter-row" onKeyDown={onKey}>
+              <td>
+                <select aria-label="Tipo lead" value={draft.kind} onChange={setD('kind')}>
+                  <option value="">Tutti</option>
+                  <option value="caldo">Caldo</option>
+                  <option value="freddo">Freddo</option>
+                </select>
+              </td>
+              <td>
+                <input aria-label="Nominativo o cellulare" placeholder="Nominativo o cellulare.." value={draft.name} onChange={setD('name')} />
+                <select aria-label="Contatto" value={draft.type} onChange={setD('type')}>
+                  <option value="">Contatto: tutti</option>
+                  <option>B2C</option>
+                  <option>B2B</option>
+                </select>
+              </td>
+              <td>
+                <input aria-label="Città o CAP" placeholder="Città o cap.." value={draft.city} onChange={setD('city')} />
+                {variant === 'recall' && <input aria-label="Provincia" placeholder="Provincia.." value={draft.province} onChange={setD('province')} />}
+              </td>
+              {variant === 'toCall' && (
+                <td>
+                  <input aria-label="Provincia" placeholder="Provincia.." value={draft.province} onChange={setD('province')} />
+                </td>
+              )}
+              <td>
+                <select aria-label="Regione" value={draft.region} onChange={setD('region')}>
+                  <option value="">Tutte le regioni</option>
+                  {regions.map((r) => (
+                    <option key={r}>{r}</option>
+                  ))}
+                </select>
+              </td>
+              {variant === 'recall' && (
+                <td>
+                  <input aria-label="Da data" type="date" value={draft.from} onChange={setD('from')} />
+                  <input aria-label="A data" type="date" value={draft.to} onChange={setD('to')} />
+                </td>
+              )}
+              <td>
+                <input aria-label="Prodotto" placeholder="Prodotto.." value={draft.product} onChange={setD('product')} />
+              </td>
+              <td>
+                <input aria-label="Campagna" placeholder="Campagna.." value={draft.campaign} onChange={setD('campaign')} />
+              </td>
+              <td>
+                <input aria-label="Fonte" placeholder="Fonte.." value={draft.source} onChange={setD('source')} />
+              </td>
+              {variant === 'recall' ? (
+                <td>
+                  <input aria-label="Note" placeholder="Note.." value={draft.note} onChange={setD('note')} />
+                  <label className="cc-wa">
+                    <input type="checkbox" checked={draft.whatsapp} onChange={setD('whatsapp')} /> Provenienza Whatsapp
+                  </label>
+                </td>
+              ) : (
+                <td>
+                  <input aria-label="Da data" type="date" value={draft.from} onChange={setD('from')} />
+                  <input aria-label="A data" type="date" value={draft.to} onChange={setD('to')} />
+                </td>
+              )}
+              <td className="cc-filter-actions">
+                <button type="button" className="primary" onClick={search}>
+                  Cerca
+                </button>
+                <button type="button" className="cc-reset" onClick={reset} title="Azzera filtri" aria-label="Azzera filtri">
+                  🗑
+                </button>
               </td>
             </tr>
-          )}
-          {rows.map((r) => (
-            <tr key={r.id}>
-              {r.cells.map((c, i) => (
-                <td key={i}>{c}</td>
-              ))}
-            </tr>
-          ))}
-        </tbody>
-      </table>
+          </thead>
+          <tbody>
+            {shown.length === 0 && (
+              <tr>
+                <td colSpan={cols} className="muted">
+                  Nessun risultato.
+                </td>
+              </tr>
+            )}
+            {shown.map((r) => (
+              <Fragment key={r.id}>
+                <tr className={r.late ? 'cc-late' : ''}>
+                  <td className="cc-center" title={r.hot === null ? '' : r.hot ? 'Lead caldo' : 'Lead freddo'}>
+                    {r.hot === null ? '' : r.hot ? '🔥' : '❄️'}
+                  </td>
+                  <td title={r.phone}>
+                    <span aria-label={r.type === 'B2B' ? 'Azienda' : 'Privato'}>{r.type === 'B2B' ? '🏢' : '👤'}</span> {r.name}
+                    {r.phone && <div className="muted small">{r.phone}</div>}
+                  </td>
+                  <td>{variant === 'recall' ? [r.zip, r.city].filter(Boolean).join(' - ') + (r.province ? ` (${r.province})` : '') : [r.zip, r.city].filter(Boolean).join(' - ')}</td>
+                  {variant === 'toCall' && <td>{r.province}</td>}
+                  <td>{r.region}</td>
+                  {variant === 'recall' && <td>{r.at ? `${formatDate(r.at.toISOString())}` : ''}{r.at ? ` ore ${r.at.toLocaleTimeString('it-IT', { hour: '2-digit', minute: '2-digit' })}` : ''}</td>}
+                  <td>{r.product}</td>
+                  <td>{r.campaign}</td>
+                  <td>{r.source}</td>
+                  {variant === 'recall' ? (
+                    <td>{r.note}</td>
+                  ) : (
+                    <td>{r.at ? `${formatDate(r.at.toISOString())} ore ${r.at.toLocaleTimeString('it-IT', { hour: '2-digit', minute: '2-digit' })}` : ''}</td>
+                  )}
+                  <td className="cc-actions">
+                    <button
+                      type="button"
+                      className="cc-hist"
+                      aria-expanded={open === r.id}
+                      title="Cronistoria lead"
+                      aria-label={`Cronistoria di ${r.name}`}
+                      onClick={() => setOpen(open === r.id ? null : r.id)}
+                    >
+                      🕘
+                    </button>{' '}
+                    {r.path ? (
+                      <Link className="cc-call" to={r.path}>
+                        Chiama
+                      </Link>
+                    ) : null}
+                  </td>
+                </tr>
+                {open === r.id && (
+                  <tr className="cc-hist-row">
+                    <td colSpan={cols}>
+                      <div className="cc-hist-title">Cronistoria Lead</div>
+                      <HistoryTable calls={callsOf(r)} />
+                    </td>
+                  </tr>
+                )}
+              </Fragment>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      {zoneName ? null : null}
     </section>
   );
 }
 
-/** Dashboard operatore: stesse sezioni di TNC (statistiche di oggi, da richiamare, da effettuare, non rispondono) e stessi filtri. */
-const EMPTY_FILTERS = { kind: '', type: '', city: '', province: '', region: '', from: '', to: '', product: '', campaign: '', source: '', note: '' };
-
+/** Dashboard operatore: stesse sezioni di TNC (statistiche di oggi, da richiamare, da effettuare, non rispondono), filtri nelle intestazioni e cronistoria lead. */
 export function CallCenter() {
   const { me, module } = useSession();
   const [leads, setLeads] = useState<CrmRecord[]>([]);
@@ -58,7 +293,6 @@ export function CallCenter() {
   const [operators, setOperators] = useState<CrmRecord[]>([]);
   const [zones, setZones] = useState<CrmRecord[]>([]);
   const [settings, setSettings] = useState<CrmRecord | null>(null);
-  const [filters, setFilters] = useState(EMPTY_FILTERS);
   const [error, setError] = useState('');
 
   const load = useCallback(async () => {
@@ -131,46 +365,53 @@ export function CallCenter() {
     return true;
   };
 
-  const f = filters;
-  const text = (v: unknown) => String(Array.isArray(v) ? v.join(' ') : (v ?? '')).toLowerCase();
-  const passes = (l: CrmRecord) => {
-    const d = l.data;
-    if (!allowed(l)) return false;
-    if (f.kind === 'caldo' && !isHot(l)) return false;
-    if (f.kind === 'freddo' && isHot(l)) return false;
-    if (f.type && d.customer_type !== f.type) return false;
-    if (f.city && !text(d.lead_city).includes(f.city.toLowerCase())) return false;
-    if (f.province && !text(d.lead_province).includes(f.province.toLowerCase())) return false;
-    if (f.region && d.lead_region !== f.region) return false;
-    if (f.from && arrival(l) < new Date(f.from)) return false;
-    if (f.to && arrival(l) > new Date(`${f.to}T23:59:59`)) return false;
-    if (f.product && !text(d.product_interest).includes(f.product.toLowerCase())) return false;
-    if (f.campaign && !text(d.campaign).includes(f.campaign.toLowerCase())) return false;
-    if (f.source && !text(d.lead_source).includes(f.source.toLowerCase())) return false;
-    if (f.note && !text(`${d.description ?? ''} ${d.contact_notes ?? ''}`).includes(f.note.toLowerCase())) return false;
-    return true;
-  };
-
   const phoneOf = (c?: CrmRecord) => String(c?.data.mobile || c?.data.phone || '');
-  const callLink = (path: string) => (
-    <Link className="cc-call" to={path}>
-      Chiama
-    </Link>
-  );
-  const rowFor = (act: CrmRecord) => {
-    const lead = leadById.get(String(act.data.lead_id));
-    const c = lead ?? contactById.get(String(act.data.contact_id));
-    if (lead && !passes(lead)) return null;
-    const city = lead ? lead.data.lead_city : c?.data.mailing_city;
-    const path = lead ? `/callcenter/lead/${lead.id}` : c ? `/callcenter/chiamata/${c.id}` : '';
+  const str = (v: unknown) => String(Array.isArray(v) ? v.join(', ') : (v ?? ''));
+  // ultima chiamata del lead/contatto: prodotto, campagna e fonte "ultimi" come in TNC
+  const lastCall = (kind: 'lead' | 'contact', id: string) =>
+    calls
+      .filter((c) => String(kind === 'lead' ? c.data.lead_id : c.data.contact_id) === id)
+      .sort((a, b) => String(b.data.call_start).localeCompare(String(a.data.call_start)))[0];
+  const toRow = (lead: CrmRecord | undefined, person: CrmRecord | undefined, at: Date | null, note: string, late: boolean): Row | null => {
+    const c = lead ?? person;
+    if (!c) return null;
+    const d = c.data;
+    const last = lastCall(lead ? 'lead' : 'contact', c.id);
     return {
-      id: act.id,
-      cells: [c?.label ?? '—', phoneOf(c), String(city ?? ''), when(act.data.start), String(act.data.description ?? ''), path ? callLink(path) : ''],
+      id: '',
+      path: lead ? `/callcenter/lead/${lead.id}` : `/callcenter/chiamata/${c.id}`,
+      hist: { kind: lead ? 'lead' : 'contact', id: c.id },
+      hot: lead ? isHot(lead) : null,
+      type: String(d.customer_type ?? 'B2C'),
+      name: c.label,
+      phone: phoneOf(c),
+      zip: str(lead ? d.lead_zip : d.mailing_zip),
+      city: str(lead ? d.lead_city : d.mailing_city),
+      province: str(lead ? d.lead_province : d.mailing_province),
+      region: str(d.lead_region),
+      product: str(d.product_interest ?? last?.data.product),
+      campaign: str(d.campaign),
+      source: str(d.lead_source),
+      note: note || str(d.description),
+      at,
+      late,
     };
   };
-  const rows = (list: CrmRecord[]) => list.map(rowFor).filter((r): r is NonNullable<typeof r> => !!r);
-  const recall = rows(planned.filter((a) => !String(a.data.subject).startsWith('Non risponde')));
-  const noAnswer = rows(planned.filter((a) => String(a.data.subject).startsWith('Non risponde')));
+
+  const recallRows = (list: CrmRecord[]) =>
+    list
+      .map((act) => {
+        const lead = leadById.get(String(act.data.lead_id));
+        if (lead && !allowed(lead)) return null;
+        const at = act.data.start ? new Date(String(act.data.start)) : null;
+        const r = toRow(lead, contactById.get(String(act.data.contact_id)), at, str(act.data.description), !!at && at.getTime() < Date.now());
+        if (r) r.id = act.id;
+        return r;
+      })
+      .filter((r): r is Row => !!r)
+      .sort((a, b) => (a.at?.getTime() ?? 0) - (b.at?.getTime() ?? 0));
+  const recall = recallRows(planned.filter((a) => !String(a.data.subject).startsWith('Non risponde')));
+  const noAnswer = recallRows(planned.filter((a) => String(a.data.subject).startsWith('Non risponde')));
   const called = new Set(calls.map((c) => String(c.data.lead_id)));
   const toCall = leads
     .filter(
@@ -181,23 +422,21 @@ export function CallCenter() {
         l.data.lead_status !== 'Convertito' &&
         l.data.lead_status !== 'Non qualificato' &&
         !called.has(l.id) &&
-        passes(l),
+        allowed(l),
     )
     .sort((a, b) => Number(isHot(b)) - Number(isHot(a)) || arrival(b).getTime() - arrival(a).getTime())
-    .map((l) => ({
-      id: l.id,
-      cells: [
-        `${l.label}${isHot(l) ? ' 🔥' : ''}`,
-        phoneOf(l),
-        String(l.data.lead_city ?? ''),
-        formatDate(arrival(l).toISOString()),
-        String(l.data.description ?? ''),
-        callLink(`/callcenter/lead/${l.id}`),
-      ],
-    }));
+    .map((l) => {
+      const r = toRow(l, undefined, arrival(l), '', false)!;
+      r.id = l.id;
+      return r;
+    });
+
+  const callsOf = (r: Row) =>
+    calls
+      .filter((c) => String(r.hist.kind === 'lead' ? c.data.lead_id : c.data.contact_id) === r.hist.id)
+      .sort((a, b) => String(b.data.call_start).localeCompare(String(a.data.call_start)));
 
   const regions = module('Leads')?.fields.find((x) => x.name === 'lead_region')?.options.values ?? [];
-  const setF = (k: keyof typeof EMPTY_FILTERS) => (e: { target: { value: string } }) => setFilters((p) => ({ ...p, [k]: e.target.value }));
 
   if (operators.length && operator && operator.data.enabled === false)
     return (
@@ -209,7 +448,7 @@ export function CallCenter() {
 
   return (
     <div className="cc">
-      <h1>Dashboard operatore</h1>
+      <h1>Statistiche chiamate di oggi</h1>
       {error && <div className="error">{error}</div>}
       <div className="cc-stats" aria-label="Statistiche chiamate di oggi">
         <div>
@@ -229,77 +468,128 @@ export function CallCenter() {
           <b>{hhmmss}</b>
         </div>
       </div>
+      <p>
+        <b>Zona assegnata/e</b>: {zone ? zone.label : 'tutte'}
+      </p>
       <p className="muted">
-        Operatore: {me?.firstName} {me?.lastName}
-        {zone ? ` · zona ${zone.label}` : ''}. I lead in blacklist o con numero errato non compaiono nelle liste. Lead caldo = arrivato da al massimo {hotDays} giorni.{' '}
+        Operatore: {me?.firstName} {me?.lastName}. I lead in blacklist o con numero errato non compaiono nelle liste. Lead caldo = arrivato da al massimo {hotDays} giorni.{' '}
         <Link to="/callcenter/nuovo-lead">Inserimento lead</Link>
       </p>
-      <fieldset className="cc-filters">
-        <legend>Filtri</legend>
-        <label>
-          Tipo lead
-          <select value={f.kind} onChange={setF('kind')}>
-            <option value="">Tutti</option>
-            <option value="caldo">Caldo</option>
-            <option value="freddo">Freddo</option>
-          </select>
-        </label>
-        <label>
-          B2C / B2B
-          <select value={f.type} onChange={setF('type')}>
-            <option value="">Tutti</option>
-            <option>B2C</option>
-            <option>B2B</option>
-          </select>
-        </label>
-        <label>
-          Città
-          <input value={f.city} onChange={setF('city')} />
-        </label>
-        <label>
-          Provincia
-          <input value={f.province} onChange={setF('province')} />
-        </label>
-        <label>
-          Regione
-          <select value={f.region} onChange={setF('region')}>
-            <option value="">Tutte</option>
-            {regions.map((r) => (
-              <option key={r}>{r}</option>
-            ))}
-          </select>
-        </label>
-        <label>
-          Arrivo dal
-          <input type="date" value={f.from} onChange={setF('from')} />
-        </label>
-        <label>
-          al
-          <input type="date" value={f.to} onChange={setF('to')} />
-        </label>
-        <label>
-          Prodotto
-          <input value={f.product} onChange={setF('product')} />
-        </label>
-        <label>
-          Campagna
-          <input value={f.campaign} onChange={setF('campaign')} />
-        </label>
-        <label>
-          Fonte
-          <input value={f.source} onChange={setF('source')} />
-        </label>
-        <label>
-          Note
-          <input value={f.note} onChange={setF('note')} />
-        </label>
-        <button type="button" onClick={() => setFilters(EMPTY_FILTERS)}>
-          Azzera filtri
-        </button>
-      </fieldset>
-      <Table title="In evidenza da richiamare" rows={recall} />
-      <Table title="Chiamate da effettuare" rows={toCall} />
-      <Table title="In evidenza non rispondono" rows={noAnswer} />
+      <Table title="In evidenza da richiamare" rows={recall} variant="recall" regions={regions} callsOf={callsOf} />
+      <Table title="Chiamate da effettuare" rows={toCall} variant="toCall" regions={regions} callsOf={callsOf} />
+      <Table title="In evidenza non rispondono" rows={noAnswer} variant="recall" regions={regions} callsOf={callsOf} />
+    </div>
+  );
+}
+
+/** Dettaglio di una chiamata passata (occhio della cronistoria): note modificabili, dati del nominativo e cronistoria. */
+export function CallDetail() {
+  const id = location.pathname.split('/').pop() as string;
+  const [call, setCall] = useState<CrmRecord | null>(null);
+  const [person, setPerson] = useState<CrmRecord | null>(null);
+  const [history, setHistory] = useState<CrmRecord[]>([]);
+  const [notes, setNotes] = useState('');
+  const [msg, setMsg] = useState('');
+  const [error, setError] = useState('');
+
+  useEffect(() => {
+    (async () => {
+      const c = await api<CrmRecord>(`/records/Calls/${id}`);
+      setCall(c);
+      setNotes(String(c.data.notes ?? ''));
+      const kind = c.data.lead_id ? 'Leads' : 'Contacts';
+      const pid = String(c.data.lead_id ?? c.data.contact_id ?? '');
+      if (pid) {
+        setPerson(await api<CrmRecord>(`/records/${kind}/${pid}`).catch(() => null));
+        const all = await loadAll('Calls');
+        setHistory(
+          all
+            .filter((x) => String(kind === 'Leads' ? x.data.lead_id : x.data.contact_id) === pid)
+            .sort((a, b) => String(b.data.call_start).localeCompare(String(a.data.call_start))),
+        );
+      }
+    })().catch((e) => setError(e instanceof Error ? e.message : 'Errore di caricamento'));
+  }, [id]);
+
+  async function save() {
+    setMsg('');
+    setError('');
+    try {
+      await api(`/records/Calls/${id}`, { method: 'PATCH', body: { data: { notes } } });
+      setMsg('Note salvate.');
+    } catch (e: any) {
+      setError(e.message ?? 'Errore imprevisto');
+    }
+  }
+
+  if (!call) return error ? <div className="error">{error}</div> : <div className="muted">Caricamento…</div>;
+  const d = person?.data ?? {};
+  const outcome = call.refs?.records[String(call.data.outcome_id)]?.label ?? '';
+  const next = when(call.data.appointment_at || call.data.callback_at);
+  const phone = String(d.mobile || d.phone || '');
+  const str = (v: unknown) => String(Array.isArray(v) ? v.join(', ') : (v ?? ''));
+  return (
+    <div className="cc">
+      <div className="cc-call-grid">
+        <table className="cc-form">
+          <thead>
+            <tr>
+              <th colSpan={2}>Chiamata</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr><th scope="row">Tipo contatto</th><td>{str(call.data.contact_type)}</td></tr>
+            <tr><th scope="row">Numero di telefono</th><td><b>{phone} - {person?.label ?? ''}</b></td></tr>
+            <tr><th scope="row">Chiamata iniziata il</th><td>{when(call.data.call_start)}</td></tr>
+            <tr><th scope="row">Esito della chiamata</th><td>{outcome}{next ? ` il ${next}` : ''}</td></tr>
+            <tr>
+              <th scope="row">Note chiamata</th>
+              <td>
+                <textarea rows={4} value={notes} onChange={(e) => setNotes(e.target.value)} />
+              </td>
+            </tr>
+          </tbody>
+          <tfoot>
+            <tr>
+              <td colSpan={2}>
+                {error && <div className="error">{error}</div>}
+                {msg && <div className="muted">{msg}</div>}
+                <button className="primary" type="button" onClick={save}>
+                  Modifica
+                </button>{' '}
+                <Link to="/callcenter">Torna alla dashboard</Link>
+              </td>
+            </tr>
+          </tfoot>
+        </table>
+      </div>
+      <h2>Informazioni sul nominativo selezionato</h2>
+      <table className="table">
+        <thead>
+          <tr>
+            <th>Provenienza</th>
+            <th>Tipo</th>
+            <th>Campagna</th>
+            <th>Fonte</th>
+            <th>Prodotto di interesse</th>
+            <th>Data arrivo</th>
+            <th>Stato</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td>{str(d.lead_source)}</td>
+            <td>{str(d.customer_type)}</td>
+            <td>{str(d.campaign)}</td>
+            <td>{str(d.lead_source)}</td>
+            <td>{str(d.product_interest)}</td>
+            <td>{when(d.arrived_at ?? person?.createdAt)}</td>
+            <td>{str(d.lead_status)}</td>
+          </tr>
+        </tbody>
+      </table>
+      <h2>Cronistoria Lead</h2>
+      <HistoryTable calls={history} />
     </div>
   );
 }
