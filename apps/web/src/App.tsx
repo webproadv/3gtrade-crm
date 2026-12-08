@@ -9,7 +9,7 @@ import { Calendar } from './pages/Calendar';
 import { CallCenter, CallDetail, CallPage } from './pages/CallCenter';
 import { AgentBoard, AgentCalendar, BoardReport } from './pages/callcenter/AgentPages';
 import { NewLead } from './pages/callcenter/NewLead';
-import { CallReports } from './pages/callcenter/Reports';
+import { CallReports, ReportPage } from './pages/callcenter/Reports';
 import { CallSummary } from './pages/callcenter/Summary';
 import { ZoneSearch } from './pages/callcenter/ZoneSearch';
 import { ChangePassword } from './pages/ChangePassword';
@@ -41,6 +41,7 @@ export function App() {
         <Route path="callcenter/nuovo-lead" element={<NewLead />} />
         <Route path="callcenter/riepilogo" element={<CallSummary />} />
         <Route path="callcenter/report" element={<CallReports />} />
+        <Route path="callcenter/report/:kind" element={<ReportPage />} />
         <Route path="callcenter/zone" element={<ZoneSearch />} />
         <Route path="agenti/calendario" element={<AgentCalendar />} />
         <Route path="agenti/lavagna" element={<AgentBoard />} />
