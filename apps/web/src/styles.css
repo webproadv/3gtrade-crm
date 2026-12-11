@@ -500,3 +500,4 @@ label.inline { display: flex; align-items: center; gap: 8px; }
 .rp-chart li b { text-align: right; }
 .rp-matrix th, .rp-matrix td { text-align: center; white-space: nowrap; }
 @media print { .rp-filters, .rp-tiles { display: none; } }
+.cc-inline3 { display: grid; grid-template-columns: 2fr 1fr 2fr; gap: 6px; }
