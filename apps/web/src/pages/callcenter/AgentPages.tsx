@@ -201,7 +201,7 @@ export function AgentBoard() {
     d.setHours(0, 0, 0, 0);
     return d;
   };
-  const EMPTY = { agent: '', from: ymd(today0()), to: ymd(addDays(today0(), 7)), region: '', note: '', type: '', city: '', onlyOpen: false, list: false, order: 'Regione' };
+  const EMPTY = { agent: '', from: ymd(today0()), to: ymd(addDays(today0(), 7)), region: '', note: '', product: '', list: false, order: 'Regione' };
   const [draft, setDraft] = useState(EMPTY);
   const [f, setF] = useState(EMPTY);
   const [forms, setForms] = useState<Record<string, 'Appuntamento' | 'Affiancamento' | 'Trasferta' | undefined>>({});
@@ -232,10 +232,16 @@ export function AgentBoard() {
   const to = new Date(`${f.to}T00:00:00`);
   const span = Math.min(62, Math.max(1, Math.round((to.getTime() - from.getTime()) / 86400000) + 1));
   const days = Array.from({ length: Number.isFinite(span) ? span : 8 }, (_, i) => addDays(from, i)).filter((d) => !hidden.has(DAYS[d.getDay()].toLowerCase()));
+  const [products, setProducts] = useState<CrmRecord[]>([]);
+  const { module } = useSession();
+  const canProducts = !!module('Products');
+  useEffect(() => { if (canProducts) loadAll('Products').then(setProducts).catch(() => setProducts([])); }, [canProducts]);
+  const productNames = Array.from(new Set([...products.map((x) => x.label), ...agents.flatMap((a) => String(a.data.products ?? '').split(',').map((x) => x.trim()))].filter(Boolean))).sort();
   const regionsAll = Array.from(new Set(agents.flatMap((a) => (a.data.regions as string[]) ?? []))).sort();
   const q = f.note.toLowerCase();
   const shownAgents = agents
     .filter((a) => (!f.agent || a.id === f.agent) && (!f.region || ((a.data.regions as string[]) ?? []).includes(f.region)))
+    .filter((a) => !f.product || String(a.data.products ?? '').toLowerCase().split(',').map((x) => x.trim()).includes(f.product.toLowerCase()))
     .filter((a) => !q || String(a.data.notes ?? '').toLowerCase().includes(q) || slots.some((s) => s.data.agent_id === a.id && String(s.data.notes ?? '').toLowerCase().includes(q)))
     .sort((a, b) =>
       f.order === 'Regione'
@@ -245,8 +251,6 @@ export function AgentBoard() {
   const cell = (agentId: string, d: Date) =>
     slots
       .filter((s) => s.data.agent_id === agentId && new Date(String(s.data.start)).toDateString() === d.toDateString())
-      .filter((s) => (!f.type || s.data.slot_type === f.type) && (!f.city || String(s.data.city ?? '').toLowerCase().includes(f.city.toLowerCase())))
-      .filter((s) => !f.onlyOpen || (s.data.slot_type === 'Affiancamento' && s.data.pairing_open))
       .filter((s) => !q || String(s.data.notes ?? '').toLowerCase().includes(q) || String(s.label).toLowerCase().includes(q))
       .sort((a, b) => String(a.data.start).localeCompare(String(b.data.start)));
   const zoneOf = (a: CrmRecord) => zones.find((z) => z.id === a.data.zone_id)?.label ?? '';
@@ -301,7 +305,7 @@ export function AgentBoard() {
     .filter((s) => shownAgents.some((a) => a.id === s.data.agent_id))
     .filter((s) => {
       const d = new Date(String(s.data.start));
-      return d >= from && d <= addDays(to, 1) && (!f.type || s.data.slot_type === f.type);
+      return d >= from && d <= addDays(to, 1);
     })
     .sort((a, b) => String(a.data.start).localeCompare(String(b.data.start)));
 
@@ -313,7 +317,7 @@ export function AgentBoard() {
       <div className="cc-scroll">
         <table className="table ag-filter" onKeyDown={(e) => e.key === 'Enter' && setF(draft)}>
           <thead>
-            <tr><th>Agente</th><th>Data</th><th>Tipo</th><th>Regione</th><th>Città</th><th>Note</th><th>Azioni</th></tr>
+            <tr><th>Agente</th><th>Data</th><th>Prodotto venduto</th><th>Regione</th><th>Note</th><th>Azioni</th></tr>
           </thead>
           <tbody>
             <tr>
@@ -328,11 +332,11 @@ export function AgentBoard() {
                 <label>A data<input type="date" value={draft.to} onChange={setD('to')} /></label>
               </td>
               <td>
-                <select aria-label="Tipo" value={draft.type} onChange={setD('type')}>
-                  <option value="">Tutti i tipi</option><option>Appuntamento</option><option>Trasferta</option><option>Affiancamento</option><option>Personale</option>
+                <select aria-label="Prodotto venduto" value={draft.product} onChange={setD('product')}>
+                  <option value="">Seleziona qualcosa</option>
+                  {productNames.map((n) => <option key={n}>{n}</option>)}
                 </select>
-                <label className="inline"><input type="checkbox" checked={draft.onlyOpen} onChange={setD('onlyOpen')} /> Solo affiancamenti aperti</label>
-                <label className="inline"><input type="checkbox" checked={draft.list} onChange={setD('list')} /> Mostra in lista</label>
+                <label className="inline"><input type="checkbox" checked={draft.list} onChange={setD('list')} /> Mostra in lista:</label>
               </td>
               <td>
                 <select aria-label="Regione" value={draft.region} onChange={setD('region')}>
@@ -340,7 +344,6 @@ export function AgentBoard() {
                   {regionsAll.map((r) => <option key={r}>{r}</option>)}
                 </select>
               </td>
-              <td><input aria-label="Città" placeholder="Città.." value={draft.city} onChange={setD('city')} /></td>
               <td><input aria-label="Note" placeholder="Note.." value={draft.note} onChange={setD('note')} /></td>
               <td className="cc-filter-actions">
                 <label>Ordina per
@@ -374,14 +377,13 @@ export function AgentBoard() {
         <div className="cc-scroll">
           <table className="table ag-board ag-board-t">
             <thead>
-              <tr><th>Agente</th>{shownAgents.map((a) => <th key={a.id}>{agentName(a)}</th>)}</tr>
+              <tr><th>Agente</th>{shownAgents.map((a) => <th key={a.id} title={`Max appuntamenti/giorno: ${Number(a.data.max_daily_appointments) || 'nessun limite'}${a.data.agenda_read_only === true ? ' · agenda in sola lettura' : ''}`}>{agentName(a)}</th>)}</tr>
             </thead>
             <tbody>
               {shownAgents.length === 0 && <tr><td colSpan={2} className="muted">Nessun agente: aggiungili da Archivi → Agenti.</td></tr>}
               <tr><th scope="row">Regioni assegnate</th>{shownAgents.map((a) => <td key={a.id}>{((a.data.regions as string[]) ?? []).join(', ') || 'tutte'}</td>)}</tr>
               <tr><th scope="row">Zone operative</th>{shownAgents.map((a) => <td key={a.id}>{zoneOf(a) || '—'}</td>)}</tr>
               <tr><th scope="row">Città di partenza</th>{shownAgents.map((a) => <td key={a.id}>{String(a.data.start_city ?? '—')}</td>)}</tr>
-              <tr><th scope="row">Max appuntamenti/giorno</th>{shownAgents.map((a) => <td key={a.id}>{Number(a.data.max_daily_appointments) || 'nessun limite'}{a.data.agenda_read_only === true ? ' · agenda in sola lettura' : ''}</td>)}</tr>
               <tr><th scope="row">Note</th>{shownAgents.map((a) => <td key={a.id}>{String(a.data.notes ?? '')}</td>)}</tr>
               {days.map((d) => (
                 <tr key={d.toISOString()}>
