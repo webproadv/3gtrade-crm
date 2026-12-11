@@ -690,6 +690,7 @@ export const STANDARD_MODULES: StandardModule[] = [
       { name: 'user_id', label: 'Utente', type: 'user', block: 'Agente', inList: true },
       { name: 'phone', label: 'Telefono', type: 'phone', block: 'Agente', inList: true },
       { name: 'start_city', label: 'Città di partenza', type: 'text', block: 'Agente', inList: true },
+      { name: 'products', label: 'Prodotti venduti (separati da virgola)', type: 'text', block: 'Agente' },
       { name: 'regions', label: 'Regioni operative', type: 'multipicklist', block: 'Agente', options: { values: ITALIAN_REGIONS } },
       { name: 'zone_id', label: 'Zona operativa', type: 'relation', block: 'Agente', options: { module: 'Zones' } },
       { name: 'active', label: 'Attivo', type: 'boolean', block: 'Agente', inList: true, options: { default: true } },

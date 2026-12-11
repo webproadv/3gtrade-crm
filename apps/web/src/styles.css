@@ -549,3 +549,6 @@ label.inline { display: flex; align-items: center; gap: 8px; }
 .tc-dn { display: block; margin-left: auto; background: none; border: 0; text-decoration: underline; cursor: pointer; font-size: 13px; }
 .tc-more { background: none; border: 0; color: #2563eb; cursor: pointer; font-size: 12px; }
 @media print { .tc-bar, .tc-search, .tc-new, .tc-nav .tc-btns, .tc-today { display: none !important; } }
+/* lavagna: intestazioni come TNC */
+.ag-filter thead th, .ag-board-t thead th { background: #e2e0ef; font-size: 15px; font-weight: 700; color: #111; }
+.ag-board-t th[scope=row] { width: 220px; font-size: 14px; }
