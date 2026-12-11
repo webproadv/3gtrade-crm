@@ -501,3 +501,51 @@ label.inline { display: flex; align-items: center; gap: 8px; }
 .rp-matrix th, .rp-matrix td { text-align: center; white-space: nowrap; }
 @media print { .rp-filters, .rp-tiles { display: none; } }
 .cc-inline3 { display: grid; grid-template-columns: 2fr 1fr 2fr; gap: 6px; }
+
+/* calendario come TNC */
+.tc-title { font-size: 18px; margin: 0 0 8px; }
+.tc-bar { display: flex; flex-wrap: wrap; gap: 14px; align-items: center; justify-content: center; background: #fff; border: 1px solid #e5e7eb; border-radius: 6px; padding: 10px; }
+.tc-sel { display: flex; gap: 8px; align-items: center; }
+.tc-sel select { min-width: 240px; }
+.tc-tab { background: none; border: 0; font-weight: 700; cursor: pointer; padding: 4px 8px; border-radius: 4px; }
+.tc-tab.on { background: #2563eb; color: #fff; }
+.tc-search { display: grid; grid-template-columns: 1fr 260px; gap: 10px; margin-top: 8px; }
+.tc-new { display: flex; flex-wrap: wrap; gap: 10px; align-items: flex-end; margin-top: 8px; background: #fff; border: 1px solid #e5e7eb; border-radius: 6px; padding: 8px 10px; }
+.tc-new label { display: grid; font-size: 12px; font-weight: 700; gap: 2px; }
+.tc-new .tc-desc { flex: 1; min-width: 220px; }
+.tc-act { display: grid; justify-items: end; font-size: 12px; font-weight: 700; gap: 2px; margin-left: auto; }
+.tc-msg { flex-basis: 100%; }
+.tc-ok { color: #15803d; font-weight: 600; }
+.tc-box { background: #fff; border: 1px solid #e5e7eb; border-radius: 6px; padding: 14px; margin-top: 10px; }
+.tc-nav { display: flex; align-items: center; gap: 10px; margin-bottom: 12px; }
+.tc-nav h2 { flex: 1; text-align: center; margin: 0; font-size: 24px; font-weight: 500; }
+.tc-btns { display: inline-flex; }
+.tc-btns button, .tc-today { background: #1f2d3d; color: #fff; border: 1px solid #1f2d3d; padding: 7px 14px; cursor: pointer; font-size: 14px; }
+.tc-btns button:first-child { border-radius: 4px 0 0 4px; }
+.tc-btns button:last-child { border-radius: 0 4px 4px 0; }
+.tc-btns button + button { border-left-color: #3b4a5c; }
+.tc-btns button.on { background: #0f1823; }
+.tc-today { background: #6b7280; border-color: #6b7280; border-radius: 4px; }
+.tc-empty { background: #f0f0f0; border: 1px solid #ddd; text-align: center; padding: 40px 10px; }
+.tc-grid { border: 1px solid #ccc; }
+.tc-row { display: grid; }
+.tc-hd > div, .tc-ad > div { border-left: 1px solid #ccc; border-bottom: 1px solid #ccc; }
+.tc-hd > div:first-child, .tc-ad > div:first-child { border-left: 0; }
+.tc-dh { text-align: center; padding: 3px; font-weight: 700; }
+.tc-dh button { background: none; border: 0; font-weight: 700; text-decoration: underline; cursor: pointer; font-size: 14px; }
+.tc-dh.today, .tc-adc.today, .tc-col.today, .tc-mc.today { background-color: #fff8c5; }
+.tc-gut { font-size: 12px; text-align: right; padding: 2px 4px; align-self: center; }
+.tc-adc { min-height: 28px; padding: 2px; }
+.tc-gutcol { border-right: 1px solid #ccc; }
+.tc-hl { font-size: 13px; text-align: right; padding: 0 4px; border-top: 1px solid #ccc; box-sizing: border-box; }
+.tc-col { position: relative; border-left: 1px solid #ccc; background-image: linear-gradient(#ccc 1px, transparent 1px); }
+.tc-col .tc-ev { position: absolute; overflow: hidden; margin: 0; }
+.tc-ev { display: block; font-size: 11.5px; line-height: 1.25; border-radius: 3px; padding: 2px 5px; margin-bottom: 2px; color: #fff; text-decoration: none; box-sizing: border-box; }
+.ag-act { background: #7c3aed; }
+.tc-month { display: grid; border: 1px solid #ccc; }
+.tc-mh { text-align: center; font-weight: 700; padding: 3px; border-bottom: 1px solid #ccc; border-left: 1px solid #ccc; }
+.tc-mc { min-height: 86px; padding: 2px 3px; border-left: 1px solid #ccc; border-bottom: 1px solid #ccc; }
+.tc-mc.other .tc-dn { color: #aaa; text-decoration: none; }
+.tc-dn { display: block; margin-left: auto; background: none; border: 0; text-decoration: underline; cursor: pointer; font-size: 13px; }
+.tc-more { background: none; border: 0; color: #2563eb; cursor: pointer; font-size: 12px; }
+@media print { .tc-bar, .tc-search, .tc-new, .tc-nav .tc-btns, .tc-today { display: none !important; } }

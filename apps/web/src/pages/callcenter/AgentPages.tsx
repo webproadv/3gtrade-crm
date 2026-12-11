@@ -7,19 +7,13 @@ import { dayKey, downloadCsv, loadAll } from './common';
 
 const DAYS = ['Dom', 'Lun', 'Mar', 'Mer', 'Gio', 'Ven', 'Sab'];
 const hhmm = (v: unknown) => new Date(String(v)).toLocaleTimeString('it-IT', { hour: '2-digit', minute: '2-digit' });
-const startOfWeek = (d: Date) => {
-  const x = new Date(d);
-  x.setHours(0, 0, 0, 0);
-  x.setDate(x.getDate() - ((x.getDay() + 6) % 7));
-  return x;
-};
 const addDays = (d: Date, n: number) => {
   const x = new Date(d);
   x.setDate(x.getDate() + n);
   return x;
 };
 
-function useAgenda() {
+export function useAgenda() {
   const { me, module } = useSession();
   const isTnc = !!module('Calls'); // centralino, manager, amministratore: vedono e prenotano tutte le agende
   const [zones, setZones] = useState<CrmRecord[]>([]);
@@ -51,7 +45,7 @@ function useAgenda() {
 const typeClass = (s: CrmRecord) =>
   s.data.slot_type === 'Personale' ? 'ag-personal' : s.data.slot_type === 'Trasferta' ? 'ag-trasferta' : s.data.slot_type === 'Affiancamento' ? (s.data.pairing_open ? 'ag-aff-open' : 'ag-aff-closed') : 'ag-app';
 
-function SlotForm({ agents, settings, onSaved, isTnc }: { agents: CrmRecord[]; settings: CrmRecord | null; onSaved: () => void; isTnc: boolean }) {
+export function SlotForm({ agents, settings, onSaved, isTnc }: { agents: CrmRecord[]; settings: CrmRecord | null; onSaved: () => void; isTnc: boolean }) {
   const first = isTnc ? 'Appuntamento' : 'Personale';
   const [f, setF] = useState<Record<string, string>>({ slot_type: first, ...(!isTnc && agents[0] ? { agent_id: agents[0].id } : {}) });
   const [error, setError] = useState('');
@@ -117,95 +111,6 @@ function SlotForm({ agents, settings, onSaved, isTnc }: { agents: CrmRecord[]; s
       <button className="primary" type="button" onClick={save}>Inserisci</button>
       {error && <div className="error">{error}</div>}
     </fieldset>
-  );
-}
-
-/** Calendario agenti: Mese / Settimana / Giorno / Lista, per agente. */
-export function AgentCalendar() {
-  const { agents, slots, settings, hidden, error, reload, isTnc } = useAgenda();
-  const [agent, setAgent] = useState('');
-  const [view, setView] = useState<'mese' | 'settimana' | 'giorno' | 'lista'>('settimana');
-  const [cursor, setCursor] = useState(new Date());
-  const [q, setQ] = useState('');
-  const startH = Number(settings?.data.agenda_start_hour ?? 8);
-  const endH = Number(settings?.data.agenda_end_hour ?? 20);
-
-  const visible = slots
-    .filter((s) => (!agent || s.data.agent_id === agent) && (!q || `${s.label} ${s.data.city ?? ''} ${s.data.notes ?? ''}`.toLowerCase().includes(q.toLowerCase())))
-    .filter((s) => {
-      const h = new Date(String(s.data.start)).getHours();
-      return view === 'lista' || view === 'mese' || (h >= startH && h <= endH);
-    })
-    .sort((a, b) => String(a.data.start).localeCompare(String(b.data.start)));
-  const agentName = (id: unknown) => agents.find((a) => a.id === id)?.label ?? '';
-  const forDay = (d: Date) => visible.filter((s) => new Date(String(s.data.start)).toDateString() === d.toDateString());
-  const shift = (n: number) => setCursor((c) => (view === 'mese' ? new Date(c.getFullYear(), c.getMonth() + n, 1) : addDays(c, view === 'giorno' ? n : 7 * n)));
-  const dayHidden = (d: Date) => hidden.has(DAYS[d.getDay()].toLowerCase());
-  const chip = (s: CrmRecord) => (
-    <div key={s.id} className={`ag-chip ${typeClass(s)}`} title={String(s.data.notes ?? '')}>
-      {hhmm(s.data.start)}-{hhmm(s.data.end)} {s.data.slot_type === 'Personale' ? 'Personale (non prenotabile)' : s.label}
-      {!agent && ` · ${agentName(s.data.agent_id)}`}
-      {s.data.city ? ` (${s.data.city})` : ''}
-    </div>
-  );
-
-  const days = (() => {
-    if (view === 'giorno') return [cursor];
-    if (view === 'settimana') return Array.from({ length: 7 }, (_, i) => addDays(startOfWeek(cursor), i));
-    if (view === 'mese') {
-      const first = new Date(cursor.getFullYear(), cursor.getMonth(), 1);
-      const start = startOfWeek(first);
-      return Array.from({ length: 42 }, (_, i) => addDays(start, i));
-    }
-    return [];
-  })().filter((d) => view === 'mese' || !dayHidden(d));
-
-  return (
-    <div className="cc">
-      <h1>{isTnc ? 'Calendario agenti' : 'La mia agenda'}</h1>
-      {error && <div className="error">{error}</div>}
-      <div className="ag-toolbar">
-        <select value={agent} onChange={(e) => setAgent(e.target.value)} aria-label="Agente">
-          <option value="">Tutti gli agenti</option>
-          {agents.map((a) => <option key={a.id} value={a.id}>{a.label}</option>)}
-        </select>
-        {(['mese', 'settimana', 'giorno', 'lista'] as const).map((v) => (
-          <button key={v} type="button" className={view === v ? 'primary' : ''} onClick={() => setView(v)}>{v[0].toUpperCase() + v.slice(1)}</button>
-        ))}
-        <button type="button" onClick={() => shift(-1)}>‹</button>
-        <button type="button" onClick={() => setCursor(new Date())}>Oggi</button>
-        <button type="button" onClick={() => shift(1)}>›</button>
-        <input placeholder="Cerca" value={q} onChange={(e) => setQ(e.target.value)} />
-        <b>{cursor.toLocaleDateString('it-IT', { month: 'long', year: 'numeric' })}</b>
-      </div>
-      {view === 'lista' ? (
-        <table className="table">
-          <thead><tr><th>Quando</th><th>Agente</th><th>Tipo</th><th>Oggetto</th><th>Città</th></tr></thead>
-          <tbody>
-            {visible.length === 0 && <tr><td colSpan={5} className="muted">Nessun impegno.</td></tr>}
-            {visible.map((s) => (
-              <tr key={s.id}>
-                <td>{new Date(String(s.data.start)).toLocaleString('it-IT', { dateStyle: 'short', timeStyle: 'short' })}</td>
-                <td>{agentName(s.data.agent_id)}</td>
-                <td>{String(s.data.slot_type)}{s.data.slot_type === 'Affiancamento' ? (s.data.pairing_open ? ' (aperto)' : ' (chiuso)') : ''}</td>
-                <td>{s.label}</td>
-                <td>{String(s.data.city ?? '')}</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      ) : (
-        <div className={`ag-grid ag-${view}`} style={{ gridTemplateColumns: `repeat(${view === 'giorno' ? 1 : view === 'mese' ? 7 : Math.max(1, days.length)}, 1fr)` }}>
-          {days.map((d) => (
-            <div key={d.toISOString()} className={`ag-day${d.toDateString() === new Date().toDateString() ? ' today' : ''}${view === 'mese' && d.getMonth() !== cursor.getMonth() ? ' other' : ''}`}>
-              <div className="ag-day-head">{DAYS[d.getDay()]} {d.getDate()}</div>
-              {forDay(d).map(chip)}
-            </div>
-          ))}
-        </div>
-      )}
-      <SlotForm agents={agents} settings={settings} onSaved={reload} isTnc={isTnc} />
-    </div>
   );
 }
 
