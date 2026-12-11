@@ -9,6 +9,7 @@ import { Calendar } from './pages/Calendar';
 import { CallCenter, CallDetail, CallPage } from './pages/CallCenter';
 import { AgentBoard, BoardReport } from './pages/callcenter/AgentPages';
 import { AgentCalendar } from './pages/callcenter/AgentCalendar';
+import { ArchivesHub, CalendarSettings, CallParams, OperatorsList, ZoneModels } from './pages/callcenter/Archives';
 import { CustomerCareNew, CustomerCareSummary } from './pages/callcenter/CustomerCare';
 import { NewLead } from './pages/callcenter/NewLead';
 import { CallReports, ReportPage } from './pages/callcenter/Reports';
@@ -47,6 +48,11 @@ export function App() {
         <Route path="callcenter/report" element={<CallReports />} />
         <Route path="callcenter/report/:kind" element={<ReportPage />} />
         <Route path="callcenter/zone" element={<ZoneSearch />} />
+        <Route path="callcenter/archivi" element={<ArchivesHub />} />
+        <Route path="callcenter/archivi/calendario" element={<CalendarSettings />} />
+        <Route path="callcenter/archivi/modelli-zone" element={<ZoneModels />} />
+        <Route path="callcenter/archivi/operatori" element={<OperatorsList />} />
+        <Route path="callcenter/archivi/parametri" element={<CallParams />} />
         <Route path="agenti/calendario" element={<AgentCalendar />} />
         <Route path="agenti/lavagna" element={<AgentBoard />} />
         <Route path="agenti/report-lavagna" element={<BoardReport />} />
