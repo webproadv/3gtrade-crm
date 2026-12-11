@@ -78,7 +78,20 @@ export function AdminUsers() {
             {users.map((u) => (
               <tr key={u.id} className={u.active ? '' : 'inactive'}>
                 <td>
-                  {u.firstName} {u.lastName}
+                  <input
+                    key={`f${u.id}${u.firstName}`}
+                    defaultValue={u.firstName}
+                    placeholder="Nome"
+                    style={{ width: 110 }}
+                    onBlur={(e) => e.target.value !== u.firstName && patch(u.id, { firstName: e.target.value })}
+                  />{' '}
+                  <input
+                    key={`l${u.id}${u.lastName}`}
+                    defaultValue={u.lastName}
+                    placeholder="Cognome"
+                    style={{ width: 120 }}
+                    onBlur={(e) => e.target.value.trim() && e.target.value !== u.lastName && patch(u.id, { lastName: e.target.value })}
+                  />
                 </td>
                 <td>{u.email}</td>
                 <td>
