@@ -10,6 +10,10 @@ export interface AppConfig {
   /** server di posta, es. smtps://utente:password@smtp.esempio.it:465 ("json" = nessun invio reale, per i test) */
   smtpUrl: string;
   mailFrom: string;
+  /** indirizzo pubblico del CRM, usato nei link delle email */
+  publicUrl: string;
+  /** ora (Europe/Rome) dalla quale parte il riepilogo serale agli agenti; -1 = disattivato */
+  digestHour: number;
 }
 
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
@@ -25,6 +29,8 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
     workflowIntervalMs: Number(env.WORKFLOW_INTERVAL_MS ?? 5 * 60 * 1000),
     smtpUrl: env.SMTP_URL ?? '',
     mailFrom: env.MAIL_FROM ?? '',
+    publicUrl: (env.PUBLIC_URL ?? env.RENDER_EXTERNAL_URL ?? 'http://localhost:3000').replace(/\/+$/, ''),
+    digestHour: Number(env.AGENT_DIGEST_HOUR ?? 19),
   };
 }
 

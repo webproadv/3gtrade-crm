@@ -30,6 +30,7 @@ import { SecurityService } from './security/security.service';
 import { ListViewsController } from './views/list-views.controller';
 import { ListViewsService } from './views/list-views.service';
 import { MailerService } from './workflows/mailer.service';
+import { AgentDigestService } from './callcenter/agent-digest.service';
 import { WorkflowEngine } from './workflows/workflow-engine';
 import { WorkflowHandler, WorkflowScheduler } from './workflows/workflow-runtime';
 import { RecordWorkflowsController, WorkflowsController } from './workflows/workflows.controller';
@@ -76,6 +77,7 @@ export class AppModule {
         WorkflowsService,
         WorkflowEngine,
         WorkflowScheduler,
+        AgentDigestService,
         LoggingHandler,
         CallOutcomeHandler,
         WorkflowHandler,

@@ -14,6 +14,7 @@ import { assertRlsEnforced, migrate } from '../src/db/migrator';
 import { EVENT_HANDLERS, EventHandler } from '../src/events/event-handlers';
 import { OutboxWorker } from '../src/events/outbox.worker';
 import { MailerService } from '../src/workflows/mailer.service';
+import { AgentDigestService } from '../src/callcenter/agent-digest.service';
 import { WorkflowEngine } from '../src/workflows/workflow-engine';
 import { topUpDemoData } from '../src/tenants/demo-extras';
 import { ensureStandardModules, provisionFromEnv, provisionTenant } from '../src/tenants/provisioning';
@@ -1353,6 +1354,35 @@ describe('call center: lead, agenda, dati di esempio', () => {
     expect((await as('admin').del(`/records/Calls/${call.body.id}`)).status).toBeLessThan(300);
     const after = (await as('admin').get('/records/AgentSlots?pageSize=200')).body.items.filter((x: any) => x.data.call_id === call.body.id);
     expect(after).toHaveLength(0);
+  });
+
+  it('riepilogo serale: mail agli agenti con gli appuntamenti di domani, una sola volta, solo all\'ora giusta', async () => {
+    const me = (await as('rep2').get('/auth/me')).body;
+    const agents = (await as('admin').get('/records/Agents?pageSize=200')).body.items;
+    const ag = agents.find((a: any) => a.data.user_id === me.id);
+    const mk = (subject: string, start: string, end: string) =>
+      as('admin').post('/records/AgentSlots', { data: { subject, agent_id: ag.id, slot_type: 'Appuntamento', start, end, city: 'Brescia' } });
+    expect((await mk('Visita Rossi', '2030-06-11T07:00:00Z', '2030-06-11T08:00:00Z')).status).toBe(201); // 09:00 Roma
+    expect((await mk('Visita altro giorno', '2030-06-12T07:00:00Z', '2030-06-12T08:00:00Z')).status).toBe(201);
+    const mailer = () => app.get(MailerService);
+    const digest = app.get(AgentDigestService);
+    const before = mailer().sentForTest.length;
+    // 17:30 a Roma: troppo presto
+    expect(await digest.run(new Date('2030-06-10T15:30:00Z'))).toBe(0);
+    // 19:05 a Roma del 10 giugno: parte il riepilogo del giorno 11
+    const sent = await digest.run(new Date('2030-06-10T17:05:00Z'));
+    expect(sent).toBeGreaterThanOrEqual(1);
+    const mail = mailer().sentForTest.slice(before).find((m) => m.to === me.email);
+    expect(mail).toBeDefined();
+    expect(mail!.subject).toContain('1');
+    expect(mail!.text).toContain('09:00-10:00');
+    expect(mail!.text).toContain('Visita Rossi');
+    expect(mail!.text).toContain('/agenti/calendario');
+    expect(mail!.text).not.toContain('altro giorno');
+    // al secondo passaggio non rimanda
+    const again = mailer().sentForTest.length;
+    await digest.run(new Date('2030-06-10T17:35:00Z'));
+    expect(mailer().sentForTest.length).toBe(again);
   });
 
   it('il pulsante "dati di esempio" è solo per l\'amministratore e non duplica', async () => {
