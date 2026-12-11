@@ -347,7 +347,7 @@ function ColorBars({ title, bars, total, note, action }: { title: string; bars: 
 }
 
 /** Grafico a colonne (lead acquisiti per giorno). */
-function ColChart({ title, data }: { title: string; data: [string, number][] }) {
+function ColChart({ title, data, withCount }: { title: string; data: [string, number][]; withCount?: boolean }) {
   const max = Math.max(1, ...data.map((x) => x[1]));
   const tot = data.reduce((t, x) => t + x[1], 0);
   return (
@@ -360,7 +360,7 @@ function ColChart({ title, data }: { title: string; data: [string, number][] }) 
           {data.map(([l, v], i) => (
             <div key={l} className="tc-col">
               <div className="tc-col-bar" style={{ height: `${(v / max) * 100}%`, background: SRC_COLORS[i % SRC_COLORS.length] }}><b>{v}</b></div>
-              <span>{l} ({pct1(v, tot)})</span>
+              <span>{l} ({withCount ? `${v}, ` : ''}{pct1(v, tot)})</span>
             </div>
           ))}
         </div>
@@ -369,7 +369,7 @@ function ColChart({ title, data }: { title: string; data: [string, number][] }) 
   );
 }
 
-type LF = { from: string; to: string; origin: string; type: string; city: string; province: string; region: string[]; source: string[]; product: string[]; campaign: string[]; code: string[]; detail: boolean; view: string };
+type LF = { from: string; to: string; origin: string; type: string; city: string; province: string; provinces: string[]; region: string[]; source: string[]; product: string[]; campaign: string[]; code: string[]; detail: boolean; view: string };
 
 function LeadReport({ d, mode }: { d: Data; mode: 'lead' | 'regioni' }) {
   const today = new Date();
@@ -379,7 +379,7 @@ function LeadReport({ d, mode }: { d: Data; mode: 'lead' | 'regioni' }) {
   const products = uniq((l) => s(l.data.product_interest));
   const campaigns = uniq((l) => s(l.data.campaign));
   const topRegion = count(d.leads, (l) => s(l.data.lead_region))[0]?.[0] ?? '';
-  const EMPTY: LF = { from: dayKey(addDay(today, -30)), to: dayKey(today), origin: '', type: '', city: '', province: '', region: mode === 'regioni' && topRegion && topRegion !== 'Non indicato' ? [topRegion] : [], source: [], product: [], campaign: [], code: [], detail: false, view: VIEWS[0] };
+  const EMPTY: LF = { from: dayKey(addDay(today, -30)), to: dayKey(today), origin: '', type: '', city: '', province: '', provinces: [], region: mode === 'regioni' && topRegion && topRegion !== 'Non indicato' ? [topRegion] : [], source: [], product: [], campaign: [], code: [], detail: false, view: VIEWS[0] };
   const [draft, setDraft] = useState<LF>(EMPTY);
   const [f, setF] = useState<LF>(EMPTY);
   const ORDER = ['AGP', 'AT', 'AV', 'AW', 'BL', 'FA', 'DR', 'NLR', 'NID', 'NIN', 'NR', 'SE', 'RIF', 'ATN', 'AVN', 'AWN', 'FAN', 'NL', 'SEN'];
@@ -413,7 +413,7 @@ function LeadReport({ d, mode }: { d: Data; mode: 'lead' | 'regioni' }) {
     if (f.type && l.data.customer_type !== f.type) return false;
     if (f.city && !lc(l.data.lead_city).includes(f.city.toLowerCase())) return false;
     if (f.province && !lc(l.data.lead_province).includes(f.province.toLowerCase())) return false;
-    if (!has(f.region, l.data.lead_region) || !has(f.source, l.data.lead_source) || !has(f.product, l.data.product_interest) || !has(f.campaign, l.data.campaign)) return false;
+    if (!has(f.provinces, l.data.lead_province) || !has(f.region, l.data.lead_region) || !has(f.source, l.data.lead_source) || !has(f.product, l.data.product_interest) || !has(f.campaign, l.data.campaign)) return false;
     if (f.code.length && !f.code.includes(codeOf(l))) return false;
     return true;
   });
@@ -492,13 +492,12 @@ function LeadReport({ d, mode }: { d: Data; mode: 'lead' | 'regioni' }) {
     setF(nf);
   };
   const dayData = count(ls, (l) => dmy(arrival(l))).sort((a, b) => dkey(a[0]).localeCompare(dkey(b[0])));
-  const nonIdSrc = sources;
   return (
     <>
       <div className="cc-scroll no-print">
         <table className="table tc-lf" onKeyDown={(e) => e.key === 'Enter' && (e.target as HTMLElement).tagName !== 'SUMMARY' && search()}>
           <thead>
-            <tr><th>Data</th><th>Tipo lead</th><th>Località</th><th>Regione</th><th>Fonte</th><th>Prodotto di interesse</th><th>Campagna</th><th>Esito delle chiamate</th><th>Visualizzazione</th><th>Azioni</th></tr>
+            <tr><th>Data</th><th>Tipo lead</th>{mode === 'lead' ? <th>Località</th> : null}<th>Regione</th>{mode === 'regioni' ? <th>Provincia</th> : null}<th>Fonte</th><th>Prodotto di interesse</th><th>Campagna</th><th>Esito delle chiamate</th><th>Visualizzazione</th><th>Azioni</th></tr>
           </thead>
           <tbody>
             <tr>
@@ -507,8 +506,9 @@ function LeadReport({ d, mode }: { d: Data; mode: 'lead' | 'regioni' }) {
                 <label>Provenienza<select value={draft.origin} onChange={(e) => set('origin', e.target.value)}><option value="">Tutti</option><option value="mkt">Acquisiti da MKT</option><option value="manual">Inseriti manualmente</option></select></label>
                 <label>Contatto<select value={draft.type} onChange={(e) => set('type', e.target.value)}><option value="">Tutti</option><option>B2C</option><option>B2B</option></select></label>
               </td>
-              <td><label>Comune<input placeholder="Città.." value={draft.city} onChange={text('city')} /></label><label>Provincia<input placeholder="Provincia.." value={draft.province} onChange={text('province')} /></label></td>
-              <td><Multi label="Regione" value={draft.region} options={regions} onChange={(v) => set('region', v)} /></td>
+              {mode === 'lead' && <td><label>Comune<input placeholder="Città.." value={draft.city} onChange={text('city')} /></label><label>Provincia<input placeholder="Provincia.." value={draft.province} onChange={text('province')} /></label></td>}
+              <td><Multi label="Regione" value={draft.region} options={regions} onChange={(v) => setDraft((p) => ({ ...p, region: v, provinces: [] }))} /></td>
+              {mode === 'regioni' && <td><Multi label="Provincia" value={draft.provinces} options={Array.from(new Set(d.leads.filter((l) => has(draft.region, l.data.lead_region)).map((l) => s(l.data.lead_province)).filter(Boolean))).sort()} onChange={(v) => set('provinces', v)} /></td>}
               <td><Multi label="Fonte" value={draft.source} options={sources} onChange={(v) => set('source', v)} /></td>
               <td><Multi label="Prodotto di interesse" value={draft.product} options={products} onChange={(v) => set('product', v)} /></td>
               <td><Multi label="Campagna" value={draft.campaign} options={campaigns} onChange={(v) => set('campaign', v)} /></td>
@@ -525,20 +525,30 @@ function LeadReport({ d, mode }: { d: Data; mode: 'lead' | 'regioni' }) {
           </tbody>
         </table>
       </div>
-      <div className="rp-charts">
-        <ColorBars title={`Lead acquisiti (${ls.length})`} total={ls.length} bars={acquired.map(([label, value], i) => ({ label, value, color: ACQ_COLORS[i] }))} />
-        <ColorBars title={`Lead contattati (${contacted.length})`} total={contacted.length} bars={outBars(contacted)} />
-        <ColorBars title={`Lead idonei (${idonei.length})`} total={idonei.length} bars={outBars(idonei, IDONEI)} />
-        {mode === 'lead' ? (
+      {mode === 'lead' ? (
+        <div className="rp-charts">
+          <ColorBars title={`Lead acquisiti (${ls.length})`} total={ls.length} bars={acquired.map(([label, value], i) => ({ label, value, color: ACQ_COLORS[i] }))} />
+          <ColorBars title={`Lead contattati (${contacted.length})`} total={contacted.length} bars={outBars(contacted)} />
+          <ColorBars title={`Lead idonei (${idonei.length})`} total={idonei.length} bars={outBars(idonei, IDONEI)} />
           <ColorBars title="Lead per regione" total={ls.length} bars={catBars(ls, (l) => s(l.data.lead_region), regions).filter((b) => b.value > 0)} action={<Link className="tc-pill" to="/callcenter/report/regioni">Vai a report regione</Link>} />
-        ) : (
-          <ColorBars title="Lead contattati per provincia" total={contacted.length} bars={catBars(contacted, (l) => s(l.data.lead_province), uniq((l) => s(l.data.lead_province)))} />
-        )}
-        <ColorBars title="Fonte del lead" total={ls.length} bars={catBars(ls, (l) => s(l.data.lead_source), nonIdSrc)} />
-        {mode === 'lead' && <ColorBars title="Fonte del lead (non idonei)" total={nonIdonei.length} bars={catBars(nonIdonei, (l) => s(l.data.lead_source), nonIdSrc)} />}
-        <ColorBars title="Campagne per lead acquisiti" total={ls.length} bars={catBars(ls, (l) => s(l.data.campaign), campaigns)} />
-        <ColorBars title="Prodotti di interesse per lead acquisiti" total={ls.length} bars={catBars(ls, (l) => s(l.data.product_interest), products)} />
-      </div>
+          <ColorBars title="Fonte del lead" total={ls.length} bars={catBars(ls, (l) => s(l.data.lead_source), sources)} />
+          <ColorBars title="Fonte del lead (non idonei)" total={nonIdonei.length} bars={catBars(nonIdonei, (l) => s(l.data.lead_source), sources)} />
+          <ColorBars title="Campagne per lead acquisiti" total={ls.length} bars={catBars(ls, (l) => s(l.data.campaign), campaigns)} />
+          <ColorBars title="Prodotti di interesse per lead acquisiti" total={ls.length} bars={catBars(ls, (l) => s(l.data.product_interest), products)} />
+        </div>
+      ) : (
+        <>
+          <div className="tc-reg-top">
+            <ColorBars title={`Lead acquisiti (${ls.length})`} total={ls.length} bars={acquired.map(([label, value], i) => ({ label, value, color: ACQ_COLORS[i] }))} />
+            <ColChart title="Lead contattati per provincia" withCount data={count(contacted, (l) => s(l.data.lead_province)).map(([k, v]): [string, number] => [k, v])} />
+          </div>
+          <div className="tc-reg-3">
+            <ColorBars title="Fonte del lead" total={ls.length} bars={catBars(ls, (l) => s(l.data.lead_source), sources)} />
+            <ColorBars title="Campagne per lead acquisiti" total={ls.length} bars={catBars(ls, (l) => s(l.data.campaign), campaigns)} />
+            <ColorBars title="Prodotti di interesse per lead acquisiti" total={ls.length} bars={catBars(ls, (l) => s(l.data.product_interest), products)} />
+          </div>
+        </>
+      )}
       <ColChart title="Lead acquisiti per giorno" data={dayData} />
       <Tiles outcomes={outcomes} active={new Set(f.code)} onToggle={toggleCode} />
       <section className="cc-box">
