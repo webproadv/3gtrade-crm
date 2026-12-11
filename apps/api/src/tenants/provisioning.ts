@@ -230,6 +230,9 @@ export async function ensureStandardModules(pool: Pool): Promise<string[]> {
           added.push(`${t.slug}: campo ${m.name}.${f.name}`);
         }
       }
+      // la chiamata a un lead non ha un contatto: le aziende create con la prima versione avevano ancora il vincolo
+      const relaxed = await tx.query(`UPDATE fields SET required = false WHERE module = 'Calls' AND name = 'contact_id' AND required`);
+      if (relaxed.rowCount) added.push(`${t.slug}: Calls.contact_id non più obbligatorio`);
       if (await ensureCentralino(tx, t.id)) added.push(`${t.slug}: profilo e ruolo Centralino`);
       // agende: ogni slot è visibile al suo consulente e al centralino (non ai colleghi); lo slot appartiene al consulente dell'agenda
       await tx.query(`UPDATE modules SET sharing = 'private' WHERE name = 'AgentSlots' AND sharing = 'public_read'`);
