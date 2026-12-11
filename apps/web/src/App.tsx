@@ -8,6 +8,7 @@ import { WorkflowEditor } from './pages/admin/WorkflowEditor';
 import { Calendar } from './pages/Calendar';
 import { CallCenter, CallDetail, CallPage } from './pages/CallCenter';
 import { AgentBoard, AgentCalendar, BoardReport } from './pages/callcenter/AgentPages';
+import { CustomerCareNew, CustomerCareSummary } from './pages/callcenter/CustomerCare';
 import { NewLead } from './pages/callcenter/NewLead';
 import { CallReports, ReportPage } from './pages/callcenter/Reports';
 import { CallSummary } from './pages/callcenter/Summary';
@@ -40,6 +41,8 @@ export function App() {
         <Route path="callcenter/storico/:id" element={<CallDetail />} />
         <Route path="callcenter/nuovo-lead" element={<NewLead />} />
         <Route path="callcenter/riepilogo" element={<CallSummary />} />
+        <Route path="callcenter/riepilogo-customer-care" element={<CustomerCareSummary />} />
+        <Route path="callcenter/customer-care/nuova" element={<CustomerCareNew />} />
         <Route path="callcenter/report" element={<CallReports />} />
         <Route path="callcenter/report/:kind" element={<ReportPage />} />
         <Route path="callcenter/zone" element={<ZoneSearch />} />
