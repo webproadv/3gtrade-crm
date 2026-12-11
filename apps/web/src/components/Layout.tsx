@@ -4,7 +4,6 @@ import { useSession } from '../session';
 
 /** Moduli della parte TNC (call center): non compaiono nell'elenco del CRM. */
 const CC_MODULES = ['Calls', 'Zones', 'CallOperators', 'Agents', 'AgentSlots', 'CallScripts', 'MessageTemplates', 'CallOutcomes', 'CallSettings'];
-const CC_ARCHIVES = ['Zones', 'CallOperators', 'Agents', 'CallScripts', 'MessageTemplates', 'CallOutcomes', 'CallSettings'];
 
 type Item = { to: string; label: string; end?: boolean };
 
@@ -79,8 +78,15 @@ function TncShell() {
     });
   menus.push({
     id: 'archivi',
-    label: 'Archivi',
-    items: CC_ARCHIVES.filter(has).map((n) => ({ to: `/m/${n}`, label: modules.find((m) => m.name === n)!.label })),
+    label: 'Archivi di base',
+    items: [
+      { to: '/callcenter/archivi', label: 'Tutti gli archivi', end: true },
+      { to: '/callcenter/archivi/calendario', label: 'Calendario agenti' },
+      ...(has('Zones') ? [{ to: '/callcenter/archivi/modelli-zone', label: 'Modelli zone' }] : []),
+      ...(has('CallOperators') ? [{ to: '/callcenter/archivi/operatori', label: 'Operatori' }] : []),
+      ...(has('CallSettings') ? [{ to: '/callcenter/archivi/parametri', label: 'Parametri' }] : []),
+      ...['CallScripts', 'MessageTemplates', 'CallOutcomes', 'Agents'].filter(has).map((n) => ({ to: `/m/${n}`, label: modules.find((m) => m.name === n)!.label })),
+    ],
   });
   const isActive = (i: Item) => (i.end ? pathname === i.to : pathname === i.to || pathname.startsWith(`${i.to}/`));
 

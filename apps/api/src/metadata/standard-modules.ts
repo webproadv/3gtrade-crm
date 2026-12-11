@@ -542,6 +542,8 @@ export const STANDARD_MODULES: StandardModule[] = [
       { name: 'agenda_end_hour', label: 'Calendario agenti: ultima ora visibile', type: 'integer', block: 'Calendario agenti', options: { default: 20 } },
       { name: 'agenda_book_from_days', label: 'Calendario agenti: prenotabile da N giorni', type: 'integer', block: 'Calendario agenti', options: { default: 0 } },
       { name: 'agenda_min_slot_minutes', label: 'Calendario agenti: durata minima appuntamento (minuti)', type: 'integer', block: 'Calendario agenti', options: { default: 60 } },
+      { name: 'shift_grid', label: 'Orario call center per giorno (JSON)', type: 'textarea', block: 'Orario' },
+      { name: 'calendar_acl', label: 'Calendario agenti: esclusioni e sola lettura per utente (JSON)', type: 'textarea', block: 'Calendario agenti' },
       { name: 'shifts', label: 'Orario call center (testo)', type: 'textarea', block: 'Orario', options: { default: 'Lun-Ven 09:00-13:00 e 14:00-18:00; Sab 09:00-13:00' } },
     ],
   },

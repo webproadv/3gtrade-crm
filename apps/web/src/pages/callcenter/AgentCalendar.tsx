@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { api, qs } from '../../api';
+import { useSession } from '../../session';
 import type { CrmRecord, ListResult } from '../../types';
 import { dayKey } from './common';
 import { SlotForm, useAgenda } from './AgentPages';
@@ -74,7 +75,20 @@ function lanes(evs: Ev[]) {
 
 /** Calendario: come in TNC (Mese / Settimana / Giorno / Lista, ricerca e inserimento rapido), con la vista di tutti gli utenti. */
 export function AgentCalendar() {
-  const { agents, slots, settings, hidden, error, reload, isTnc } = useAgenda();
+  const { agents: allAgents, slots: allSlots, settings, hidden, error, reload, isTnc } = useAgenda();
+  const { me } = useSession();
+  // esclusioni e sola lettura per utente (impostate in Archivi di base → Calendario agenti)
+  const acl = useMemo(() => {
+    try {
+      return JSON.parse(String(settings?.data.calendar_acl || '{}')) as { exclude?: Record<string, string[]>; readonly?: string[] };
+    } catch {
+      return {};
+    }
+  }, [settings]);
+  const blocked = useMemo(() => new Set(acl.exclude?.[me?.id ?? ''] ?? []), [acl, me?.id]);
+  const readOnly = !!me && (acl.readonly ?? []).includes(me.id);
+  const agents = useMemo(() => allAgents.filter((a) => !blocked.has(a.id)), [allAgents, blocked]);
+  const slots = useMemo(() => allSlots.filter((x) => !blocked.has(String(x.data.agent_id))), [allSlots, blocked]);
   const [users, setUsers] = useState<{ id: string; name: string }[]>([]);
   const [acts, setActs] = useState<CrmRecord[]>([]);
   const [sel, setSel] = useState('');
@@ -113,7 +127,7 @@ export function AgentCalendar() {
       .catch(() => setActs([]));
   }, [isTnc, range.from.getTime(), to.getTime()]);
 
-  const agentOfUser = useMemo(() => new Map(agents.filter((a) => a.data.user_id).map((a) => [String(a.data.user_id), a])), [agents]);
+  const agentOfUser = useMemo(() => new Map(allAgents.filter((a) => a.data.user_id).map((a) => [String(a.data.user_id), a])), [allAgents]);
   const agentName = (id: unknown) => agents.find((a) => a.id === id)?.label ?? '';
 
   const events: Ev[] = useMemo(() => {
@@ -144,6 +158,7 @@ export function AgentCalendar() {
       if (Number.isNaN(start.getTime())) continue;
       const end = a.data.end ? new Date(String(a.data.end)) : new Date(start.getTime() + 30 * 60000);
       const ag = agentOfUser.get(a.ownerId);
+      if (ag && blocked.has(ag.id)) continue;
       out.push({
         id: `a${a.id}`,
         title: a.label,
@@ -160,7 +175,7 @@ export function AgentCalendar() {
       });
     }
     return out;
-  }, [slots, acts, agents, users, agentOfUser]);
+  }, [slots, acts, agents, users, agentOfUser, blocked]);
 
   const visible = events
     .filter((e) => !sel || e.whoKey === sel)
@@ -232,12 +247,12 @@ export function AgentCalendar() {
             </select>
           </label>
         )}
-        {isTnc && (
+        {isTnc && !readOnly && (
           <button type="button" className={`tc-tab${panel === 'new' ? ' on' : ''}`} onClick={() => setPanel(panel === 'new' ? '' : 'new')}>⊕ Inserisci nuovo appuntamento</button>
         )}
         <button type="button" className={`tc-tab${panel === 'search' ? ' on' : ''}`} onClick={() => setPanel(panel === 'search' ? '' : 'search')}>🔍 Ricerca appuntamento</button>
       </div>
-      {panel === 'new' && isTnc && <QuickForm agents={agents} settings={settings} defaultAgent={sel.startsWith('a:') ? sel.slice(2) : ''} onSaved={reload} />}
+      {panel === 'new' && isTnc && !readOnly && <QuickForm agents={agents} settings={settings} defaultAgent={sel.startsWith('a:') ? sel.slice(2) : ''} onSaved={reload} />}
       {panel === 'search' && (
         <div className="tc-search">
           <input placeholder="Inserisci testo da cercare.." value={q} onChange={(e) => setQ(e.target.value)} aria-label="Testo da cercare" />

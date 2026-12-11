@@ -594,3 +594,38 @@ label.inline { display: flex; align-items: center; gap: 8px; }
 .tc-reg-3 { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 14px; margin: 14px 0; }
 .tc-reg-top .tc-cols { margin-top: 0; }
 @media (max-width: 900px) { .tc-reg-top { grid-template-columns: 1fr; } }
+
+/* Archivi di base (clone TNC) */
+.ar-table th { background: #e2e0ef; text-align: left; }
+.ar-table td, .ar-table th { vertical-align: top; }
+.ar-act { white-space: nowrap; }
+.ar-btn { display: inline-block; border: 1px solid #e0b100; background: #fff7d6; color: #8a6d00; border-radius: 4px; padding: 1px 7px; margin-right: 4px; text-decoration: none; cursor: pointer; font-size: 13px; }
+.ar-btn.ar-del { border-color: #d9628a; background: #fde8ef; color: #b0245a; }
+.ar-filter th { background: #f3f2fa; font-weight: 400; }
+.ar-filter input, .ar-filter select { width: 100%; min-width: 90px; }
+.ar-group td { background: #4f46a5; color: #fff; font-weight: 700; }
+.ar-ok { color: #1a7f37; }
+.ar-flag { border: 0; background: none; cursor: pointer; font-weight: 600; }
+.ar-flag.ok { color: #1a7f37; }
+.ar-flag.ko { color: #b42318; }
+.ar-form { border: 0; padding: 0; margin: 0; }
+.ar-params { width: 100%; }
+.ar-params th { text-align: left; width: 220px; background: #f7f7fb; vertical-align: top; }
+.ar-params .ar-sec th, .ar-params tr.ar-sec th { width: auto; background: #e2e0ef; text-align: center; }
+.ar-params .ar-days th { text-align: center; width: auto; }
+.ar-time { display: flex; align-items: center; gap: 4px; font-size: 11px; margin-bottom: 3px; }
+.ar-time input { width: 100%; }
+.ar-unit { display: inline-flex; margin-right: 14px; }
+.ar-unit input { width: 110px; border-radius: 4px 0 0 4px; }
+.ar-unit i { font-style: normal; background: #eee; border: 1px solid #ccc; border-left: 0; padding: 4px 8px; border-radius: 0 4px 4px 0; font-size: 12px; }
+.ar-params textarea, .ar-params input[type=text], .ar-params td > input:not([type]) { width: 100%; }
+.ar-save { margin: 12px 0; }
+.ar-chk { margin-right: 14px; }
+.ar-row { display: flex; align-items: center; gap: 10px; margin-bottom: 6px; }
+.ar-mx th, .ar-mx td { font-size: 12px; text-align: center; }
+.ar-mx td:first-child, .ar-mx th:first-child { text-align: left; }
+.ar-tgrid { display: grid; grid-template-columns: repeat(6, minmax(52px, 1fr)); gap: 3px; max-width: 520px; }
+.ar-t { background: #f6c444; border: 0; border-radius: 3px; padding: 3px 0; font-size: 11px; cursor: pointer; color: #333; }
+.ar-t.in { background: #cfe8d6; }
+.ar-t.on { background: #1f7a43; color: #fff; font-weight: 700; }
+.ar-chk { display: inline-flex !important; flex-direction: row !important; align-items: center; gap: 4px; margin-right: 14px; }
