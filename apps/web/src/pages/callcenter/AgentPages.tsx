@@ -1,9 +1,9 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { Fragment, useCallback, useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { api, qs } from '../../api';
 import type { CrmRecord, ListResult } from '../../types';
 import { useSession } from '../../session';
-import { dayKey, downloadCsv, loadAll } from './common';
+import { dayKey, loadAll } from './common';
 
 const DAYS = ['Dom', 'Lun', 'Mar', 'Mer', 'Gio', 'Ven', 'Sab'];
 const hhmm = (v: unknown) => new Date(String(v)).toLocaleTimeString('it-IT', { hour: '2-digit', minute: '2-digit' });
@@ -431,37 +431,93 @@ export function AgentBoard() {
   );
 }
 
-/** Report lavagna: affiancamenti e trasferte per agente in un intervallo di date. */
+/** Report lavagna: come TNC, report affiancamenti e report trasferta raggruppati per giorno. */
 export function BoardReport() {
-  const { agents, slots, error } = useAgenda();
-  const [from, setFrom] = useState(dayKey(addDays(new Date(), -30)));
-  const [to, setTo] = useState(dayKey(addDays(new Date(), 30)));
-  const inRange = slots.filter((s) => {
-    const d = dayKey(new Date(String(s.data.start)));
-    return d >= from && d <= to;
-  });
-  const lines = agents.map((a) => {
-    const mine = inRange.filter((s) => s.data.agent_id === a.id);
-    const n = (t: string, open?: boolean) => mine.filter((s) => s.data.slot_type === t && (open === undefined || !!s.data.pairing_open === open)).length;
-    return [a.label, n('Appuntamento'), n('Trasferta'), n('Affiancamento', true), n('Affiancamento', false)];
-  });
-  const head = ['Agente', 'Appuntamenti', 'Trasferte', 'Affiancamenti aperti', 'Affiancamenti chiusi'];
+  const { agents, slots, zones, error } = useAgenda();
+  const DEF = { from: dayKey(new Date()), to: dayKey(addDays(new Date(), 90)), agents: [] as string[] };
+  const [draft, setDraft] = useState(DEF);
+  const [f, setF] = useState(DEF);
+  const zoneOf = (a: CrmRecord) => zones.find((z) => z.id === a.data.zone_id)?.label ?? '';
+  const nameOf = (id: unknown) => {
+    const a = agents.find((x) => x.id === id);
+    return a ? `${a.label}${zoneOf(a) ? ` (${zoneOf(a)})` : ''}` : 'Non indicato';
+  };
+  const inRange = slots
+    .filter((s) => {
+      const d = dayKey(new Date(String(s.data.start)));
+      return d >= f.from && d <= f.to && (f.agents.length === 0 || f.agents.includes(String(s.data.agent_id)));
+    })
+    .sort((a, b) => String(a.data.start).localeCompare(String(b.data.start)));
+  const byDay = (type: string) => {
+    const m = new Map<string, CrmRecord[]>();
+    for (const s of inRange) {
+      if (s.data.slot_type !== type) continue;
+      const k = dayKey(new Date(String(s.data.start)));
+      m.set(k, [...(m.get(k) ?? []), s]);
+    }
+    return Array.from(m.entries());
+  };
+  const dmyKey = (k: string) => k.split('-').reverse().join('/');
+  const partner = (s: CrmRecord) => {
+    const m = /^Affiancamento:\s*(.+)$/.exec(String(s.data.subject ?? s.label ?? ''));
+    return m ? m[1] : 'Non indicato';
+  };
+  const detail = (s: CrmRecord) => `Trasferta${s.data.city ? `: ${s.data.city}` : ''}${s.data.notes ? `, Note: ${s.data.notes}` : ''}`;
+  const aff = byDay('Affiancamento');
+  const trs = byDay('Trasferta');
   return (
     <div className="cc">
-      <h1>Report lavagna</h1>
+      <h2 className="cc-rep-title">Ricerca</h2>
       {error && <div className="error">{error}</div>}
-      <fieldset className="cc-filters">
-        <legend>Periodo</legend>
-        <label>Dal<input type="date" value={from} onChange={(e) => setFrom(e.target.value)} /></label>
-        <label>Al<input type="date" value={to} onChange={(e) => setTo(e.target.value)} /></label>
-        <button type="button" onClick={() => downloadCsv('report-lavagna.csv', [head, ...lines])}>Excel (CSV)</button>
-        <button type="button" onClick={() => window.print()}>Stampa</button>
-      </fieldset>
-      <table className="table">
-        <thead><tr>{head.map((h) => <th key={h}>{h}</th>)}</tr></thead>
+      <table className="table cc-rep" onKeyDown={(e) => e.key === 'Enter' && setF(draft)}>
+        <thead><tr><th>Da data</th><th>A data</th><th>Agente</th><th>Azioni</th></tr></thead>
         <tbody>
-          {lines.length === 0 && <tr><td colSpan={5} className="muted">Nessun agente.</td></tr>}
-          {lines.map((l, i) => <tr key={i}>{l.map((c, j) => <td key={j}>{c}</td>)}</tr>)}
+          <tr>
+            <td><input type="date" aria-label="Da data" value={draft.from} onChange={(e) => setDraft((p) => ({ ...p, from: e.target.value }))} /></td>
+            <td><input type="date" aria-label="A data" value={draft.to} onChange={(e) => setDraft((p) => ({ ...p, to: e.target.value }))} /></td>
+            <td>
+              <select aria-label="Agente" multiple size={Math.min(4, Math.max(2, agents.length))} value={draft.agents} onChange={(e) => setDraft((p) => ({ ...p, agents: Array.from(e.target.selectedOptions).map((o) => o.value) }))}>
+                {agents.map((a) => <option key={a.id} value={a.id}>{nameOf(a.id)}</option>)}
+              </select>
+              {draft.agents.length === 0 && <span className="muted"> Tutti</span>}
+            </td>
+            <td className="cc-filter-actions">
+              <button type="button" className="primary" onClick={() => setF(draft)}>Cerca</button>
+              <button type="button" className="cc-reset" title="Azzera filtri" aria-label="Azzera filtri" onClick={() => { setDraft(DEF); setF(DEF); }}>🗑</button>
+            </td>
+          </tr>
+        </tbody>
+      </table>
+
+      <h2 className="cc-rep-title">Report affiancamenti</h2>
+      <table className="table cc-rep">
+        <thead><tr><th className="cc-num">Num</th><th>Agente principale</th><th>Affiancamento</th></tr></thead>
+        <tbody>
+          {aff.length === 0 && <tr><th colSpan={3}>Nessun affiancamento presente nel periodo indicato</th></tr>}
+          {aff.map(([k, list]) => (
+            <Fragment key={k}>
+              <tr className="cc-rep-day"><td colSpan={3}><u>{dmyKey(k)}</u>: {list.length} affiancament{list.length === 1 ? 'o' : 'i'} total{list.length === 1 ? 'e' : 'i'}</td></tr>
+              {list.map((s, i) => (
+                <tr key={s.id}><td className="cc-num">{i + 1}</td><td>{nameOf(s.data.agent_id)}</td><td>{partner(s)}</td></tr>
+              ))}
+            </Fragment>
+          ))}
+        </tbody>
+      </table>
+
+      <h2 className="cc-rep-title">Report trasferta</h2>
+      <table className="table cc-rep">
+        <thead><tr><th className="cc-num">Num</th><th>Agente</th><th>Orario</th><th>Descrizione trasferta</th></tr></thead>
+        <tbody>
+          {trs.length === 0 && <tr><th colSpan={4}>Nessuna trasferta presente nel periodo indicato</th></tr>}
+          {trs.map(([k, list]) => (
+            <Fragment key={k}>
+              <tr className="cc-rep-day"><td colSpan={4}><u>{dmyKey(k)}</u>: {list.length} trasfert{list.length === 1 ? 'a' : 'e'} total{list.length === 1 ? 'e' : 'i'}</td></tr>
+              {list.map((s, i) => (
+                <tr key={s.id}><td className="cc-num">{i + 1}</td><td>{nameOf(s.data.agent_id)}</td><td className="cc-c">{hhmm(s.data.start)} - {hhmm(s.data.end)}</td><td>{detail(s)}</td></tr>
+              ))}
+            </Fragment>
+          ))}
         </tbody>
       </table>
     </div>
