@@ -29,6 +29,7 @@ const S = {
     lastName: z.string().min(1),
     roleId: uuid,
     isAdmin: z.boolean().optional(),
+    managerId: z.string().uuid().nullable().optional(),
   }),
   updateUser: z.object({
     email: z.string().email().optional(),
@@ -37,6 +38,7 @@ const S = {
     lastName: z.string().min(1).optional(),
     roleId: uuid.optional(),
     isAdmin: z.boolean().optional(),
+    managerId: z.string().uuid().nullable().optional(),
     active: z.boolean().optional(),
   }),
   createRole: z.object({ name: z.string().min(1), parentId: uuid, profileIds: z.array(uuid).default([]) }),
