@@ -299,14 +299,93 @@ function CallsReport({ d }: { d: Data }) {
 }
 
 /* ───────── Lead e Lead per regione ───────── */
+const VIEWS = ['Web: Tutti', 'Web: Contattati', 'Web: Multipli', 'Web: Fuori zona', 'Web: Non importabili', 'Web: Non contattati', 'Excel'];
+const IDONEI = ['AT', 'ATN', 'AV', 'AVN', 'AW', 'AWN', 'FA', 'FAN', 'NIN', 'SE', 'SEN'];
+const SRC_COLORS = ['#a6e3ea', '#ff0066', '#00ff80', '#9b5de5', '#4b0082', '#ffa500', '#2a9d8f', '#e76f51', '#3b82f6', '#84cc16'];
+const ACQ_COLORS = ['#00ff80', '#e67e22', '#ff0066', '#d6249f', '#cc0000', '#e6c200', '#0057d9', '#9e9e9e'];
+const pct1 = (n: number, tot: number) => (n && tot ? `${((n / tot) * 100).toFixed(1)}%` : '0%');
+const dkey = (label: string) => label.split('/').reverse().join('');
+
+/** Selezione multipla a tendina con spunte (come i campi "Seleziona qualcosa" di TNC). */
+function Multi({ value, options, onChange, label }: { value: string[]; options: string[]; onChange: (v: string[]) => void; label: string }) {
+  const toggle = (o: string) => onChange(value.includes(o) ? value.filter((x) => x !== o) : [...value, o]);
+  return (
+    <details className="tc-ms">
+      <summary aria-label={label}>{value.length ? value.join(', ') : <span className="muted">Seleziona qualcosa</span>}</summary>
+      <div className="tc-ms-list">
+        {options.length === 0 && <span className="muted small">Nessuna voce</span>}
+        {options.map((o) => (
+          <label key={o}><input type="checkbox" checked={value.includes(o)} onChange={() => toggle(o)} /> {o}</label>
+        ))}
+      </div>
+    </details>
+  );
+}
+
+type Bar = { label: string; value: number; color: string };
+/** Grafico a barre orizzontali con barre colorate e percentuale davanti all'etichetta, come in TNC. */
+function ColorBars({ title, bars, total, note, action }: { title: string; bars: Bar[]; total: number; note?: string; action?: React.ReactNode }) {
+  const max = Math.max(1, ...bars.map((b) => b.value));
+  return (
+    <section className="rp-chart tc-bars" aria-label={title}>
+      <h3>{title} {action}</h3>
+      {note && <p className="muted small">{note}</p>}
+      {bars.length === 0 ? (
+        <p className="muted">Nessun dato.</p>
+      ) : (
+        <ul>
+          {bars.map((b) => (
+            <li key={b.label}>
+              <span className="rp-l" title={b.label}>({pct1(b.value, total)}) {b.label}</span>
+              <span className="tc-track"><i style={{ width: `${(b.value / max) * 100}%`, background: b.color }}><em>{b.value}</em></i></span>
+            </li>
+          ))}
+        </ul>
+      )}
+    </section>
+  );
+}
+
+/** Grafico a colonne (lead acquisiti per giorno). */
+function ColChart({ title, data, withCount }: { title: string; data: [string, number][]; withCount?: boolean }) {
+  const max = Math.max(1, ...data.map((x) => x[1]));
+  const tot = data.reduce((t, x) => t + x[1], 0);
+  return (
+    <section className="rp-chart tc-cols" aria-label={title}>
+      <h3>{title}</h3>
+      {data.length === 0 ? (
+        <p className="muted">Nessun dato.</p>
+      ) : (
+        <div className="tc-cols-in">
+          {data.map(([l, v], i) => (
+            <div key={l} className="tc-col">
+              <div className="tc-col-bar" style={{ height: `${(v / max) * 100}%`, background: SRC_COLORS[i % SRC_COLORS.length] }}><b>{v}</b></div>
+              <span>{l} ({withCount ? `${v}, ` : ''}{pct1(v, tot)})</span>
+            </div>
+          ))}
+        </div>
+      )}
+    </section>
+  );
+}
+
+type LF = { from: string; to: string; origin: string; type: string; city: string; province: string; provinces: string[]; region: string[]; source: string[]; product: string[]; campaign: string[]; code: string[]; detail: boolean; view: string };
+
 function LeadReport({ d, mode }: { d: Data; mode: 'lead' | 'regioni' }) {
   const today = new Date();
-  const regions = Array.from(new Set(d.leads.map((l) => s(l.data.lead_region)).filter(Boolean))).sort();
+  const uniq = (get: (l: CrmRecord) => string) => Array.from(new Set(d.leads.map(get).filter(Boolean))).sort();
+  const regions = uniq((l) => s(l.data.lead_region));
+  const sources = uniq((l) => s(l.data.lead_source));
+  const products = uniq((l) => s(l.data.product_interest));
+  const campaigns = uniq((l) => s(l.data.campaign));
   const topRegion = count(d.leads, (l) => s(l.data.lead_region))[0]?.[0] ?? '';
-  const EMPTY = { from: dayKey(addDay(today, -30)), to: dayKey(today), origin: '', type: '', city: '', province: '', region: mode === 'regioni' && topRegion !== 'Non indicato' ? topRegion : '', source: '', product: '', campaign: '', code: '', detail: false, view: 'Web' };
-  const [draft, setDraft] = useState(EMPTY);
-  const [f, setF] = useState(EMPTY);
-  const outcomes = d.outcomes.filter((o) => s(o.data.code));
+  const EMPTY: LF = { from: dayKey(addDay(today, -30)), to: dayKey(today), origin: '', type: '', city: '', province: '', provinces: [], region: mode === 'regioni' && topRegion && topRegion !== 'Non indicato' ? [topRegion] : [], source: [], product: [], campaign: [], code: [], detail: false, view: VIEWS[0] };
+  const [draft, setDraft] = useState<LF>(EMPTY);
+  const [f, setF] = useState<LF>(EMPTY);
+  const ORDER = ['AGP', 'AT', 'AV', 'AW', 'BL', 'FA', 'DR', 'NLR', 'NID', 'NIN', 'NR', 'SE', 'RIF', 'ATN', 'AVN', 'AWN', 'FAN', 'NL', 'SEN'];
+  const rank = (o: CrmRecord) => { const i = ORDER.indexOf(s(o.data.code)); return i < 0 ? 99 : i; };
+  const outcomes = d.outcomes.filter((o) => s(o.data.code)).sort((a, b) => rank(a) - rank(b));
+  const colorOf = (code: string) => TILE_COLORS[Math.max(0, outcomes.findIndex((o) => s(o.data.code) === code)) % TILE_COLORS.length];
   const outById = useMemo(() => new Map(d.outcomes.map((o) => [o.id, o])), [d.outcomes]);
   const lastCall = useMemo(() => {
     const m = new Map<string, CrmRecord>();
@@ -318,11 +397,12 @@ function LeadReport({ d, mode }: { d: Data; mode: 'lead' | 'regioni' }) {
     for (const c of d.calls) m.set(s(c.data.lead_id), [...(m.get(s(c.data.lead_id)) ?? []), c]);
     return m;
   }, [d.calls]);
-  const set = (k: keyof typeof EMPTY) => (e: { target: { value: string; checked?: boolean; type?: string } }) =>
-    setDraft((p) => ({ ...p, [k]: e.target.type === 'checkbox' ? !!e.target.checked : e.target.value }));
+  const set = <K extends keyof LF>(k: K, v: LF[K]) => setDraft((p) => ({ ...p, [k]: v }));
+  const text = (k: 'from' | 'to' | 'city' | 'province') => (e: { target: { value: string } }) => set(k, e.target.value);
   const arrival = (l: CrmRecord) => new Date(s(l.data.arrived_at ?? l.createdAt));
   const codeOf = (l: CrmRecord) => s(outById.get(s(lastCall.get(l.id)?.data.outcome_id))?.data.code);
   const manual = (l: CrmRecord) => ['Call center', 'Agente'].includes(s(l.data.lead_source));
+  const has = (sel: string[], v: unknown) => !sel.length || sel.includes(s(v));
 
   const ls = d.leads.filter((l) => {
     const day = dayKey(arrival(l));
@@ -333,11 +413,8 @@ function LeadReport({ d, mode }: { d: Data; mode: 'lead' | 'regioni' }) {
     if (f.type && l.data.customer_type !== f.type) return false;
     if (f.city && !lc(l.data.lead_city).includes(f.city.toLowerCase())) return false;
     if (f.province && !lc(l.data.lead_province).includes(f.province.toLowerCase())) return false;
-    if (f.region && l.data.lead_region !== f.region) return false;
-    if (f.source && !lc(l.data.lead_source).includes(f.source.toLowerCase())) return false;
-    if (f.product && !lc(l.data.product_interest).includes(f.product.toLowerCase())) return false;
-    if (f.campaign && !lc(l.data.campaign).includes(f.campaign.toLowerCase())) return false;
-    if (f.code && codeOf(l) !== f.code) return false;
+    if (!has(f.provinces, l.data.lead_province) || !has(f.region, l.data.lead_region) || !has(f.source, l.data.lead_source) || !has(f.product, l.data.product_interest) || !has(f.campaign, l.data.campaign)) return false;
+    if (f.code.length && !f.code.includes(codeOf(l))) return false;
     return true;
   });
   const contacted = ls.filter((l) => callsOf.has(l.id));
@@ -346,76 +423,170 @@ function LeadReport({ d, mode }: { d: Data; mode: 'lead' | 'regioni' }) {
   for (const l of d.leads) if (phoneOf(l)) phoneCount.set(phoneOf(l), (phoneCount.get(phoneOf(l)) ?? 0) + 1);
   const covered = new Set(d.agents.flatMap((a) => (a.data.regions as string[]) ?? []));
   const effectOf = (l: CrmRecord) => s(outById.get(s(lastCall.get(l.id)?.data.outcome_id))?.data.effect);
+  const isMulti = (l: CrmRecord) => !!phoneOf(l) && (phoneCount.get(phoneOf(l)) ?? 0) > 1;
+  const isOut = (l: CrmRecord) => !!covered.size && !!l.data.lead_region && !covered.has(s(l.data.lead_region));
+  const isBad = (l: CrmRecord) => !phoneOf(l) || l.data.phone_invalid === true;
   const acquired: [string, number][] = [
     ['Contattati', contacted.length],
-    ['Ric. multiple', ls.filter((l) => phoneOf(l) && (phoneCount.get(phoneOf(l)) ?? 0) > 1).length],
-    ['Fuori zona', covered.size ? ls.filter((l) => l.data.lead_region && !covered.has(s(l.data.lead_region))).length : 0],
+    ['Ric. multiple', ls.filter(isMulti).length],
+    ['Fuori zona', ls.filter(isOut).length],
     ['Attuali RPO', ls.filter((l) => l.data.do_not_call === true).length],
-    ['Non importabili', ls.filter((l) => !phoneOf(l) || l.data.phone_invalid === true).length],
+    ['Non importabili', ls.filter(isBad).length],
     ['In stato N.R.', ls.filter((l) => effectOf(l) === 'Non risponde').length],
     ['In stato D.R.', ls.filter((l) => effectOf(l) === 'Richiamare').length],
     ['Non contattati', ls.length - contacted.length],
   ];
-  const byCode = (list: CrmRecord[]) => count(list, codeOf).filter(([k]) => k !== 'Non indicato');
-  const idonei = contacted.filter((l) => !['NID', 'BL'].includes(codeOf(l)));
+  const idonei = contacted.filter((l) => IDONEI.includes(codeOf(l)));
   const nonIdonei = ls.filter((l) => l.data.lead_status === 'Non qualificato' || codeOf(l) === 'NID');
+  const outBars = (list: CrmRecord[], only?: string[]): Bar[] =>
+    outcomes.filter((o) => !only || only.includes(s(o.data.code))).map((o) => ({ label: s(o.data.code), value: list.filter((l) => codeOf(l) === s(o.data.code)).length, color: colorOf(s(o.data.code)) }));
+  const catBars = (list: CrmRecord[], key: (l: CrmRecord) => string, all: string[]): Bar[] =>
+    all.map((k, i) => ({ label: k, value: list.filter((l) => key(l) === k).length, color: SRC_COLORS[i % SRC_COLORS.length] }));
 
-  const groups = new Map<string, CrmRecord[]>();
-  for (const l of ls) {
-    const k = f.detail ? dmy(arrival(l)) : 'Totale periodo';
-    groups.set(k, [...(groups.get(k) ?? []), l]);
-  }
-  const rows: MRow[] = [...groups.entries()]
-    .sort((a, b) => a[0].split('/').reverse().join('').localeCompare(b[0].split('/').reverse().join('')))
-    .map(([label, list]) => {
-      const counts = new Map<string, number>();
-      for (const l of list) if (callsOf.has(l.id)) counts.set(codeOf(l), (counts.get(codeOf(l)) ?? 0) + 1);
-      const called = list.filter((l) => callsOf.has(l.id));
-      const calls = called.flatMap((l) => callsOf.get(l.id) ?? []);
-      const secs = calls.reduce((t, c) => t + Number(c.data.duration_sec ?? 0), 0);
-      return { label, total: called.length, counts, info: [calls.length ? hms(secs / calls.length) : '00:00:00', called.length] };
-    });
+  /* sottoinsieme mostrato in tabella / Excel secondo "Visualizzazione" */
+  const viewList = ls.filter((l) => {
+    switch (f.view) {
+      case 'Web: Contattati': return callsOf.has(l.id);
+      case 'Web: Multipli': return isMulti(l);
+      case 'Web: Fuori zona': return isOut(l);
+      case 'Web: Non importabili': return isBad(l);
+      case 'Web: Non contattati': return !callsOf.has(l.id);
+      default: return true;
+    }
+  });
+  const days = f.from && f.to ? Math.max(1, Math.round((new Date(f.to).getTime() - new Date(f.from).getTime()) / 86400000) + 1) : 0;
+  const mkRow = (label: string, list: CrmRecord[], onClick?: () => void) => {
+    const counts = new Map<string, number>();
+    const called = list.filter((l) => callsOf.has(l.id));
+    for (const l of called) counts.set(codeOf(l), (counts.get(codeOf(l)) ?? 0) + 1);
+    const calls = called.flatMap((l) => callsOf.get(l.id) ?? []);
+    const secs = calls.reduce((t, c) => t + Number(c.data.duration_sec ?? 0), 0);
+    return { label, onClick, total: called.length, counts, avg: calls.length ? hms(secs / calls.length) : '00:00:00' };
+  };
+  const byDay = new Map<string, CrmRecord[]>();
+  for (const l of viewList) byDay.set(dmy(arrival(l)), [...(byDay.get(dmy(arrival(l))) ?? []), l]);
+  const tableRows = [
+    mkRow(`Tot gg: ${days}`, viewList),
+    ...(f.detail ? [...byDay.entries()].sort((a, b) => dkey(a[0]).localeCompare(dkey(b[0]))).map(([k, list]) => mkRow(k, list)) : []),
+    ...[...new Set(viewList.map((l) => s(l.data.lead_source) || 'Non indicato'))].sort().map((src) =>
+      mkRow(`Fonte: ${src.toUpperCase()}`, viewList.filter((l) => (s(l.data.lead_source) || 'Non indicato') === src), () => { const nf = { ...f, source: [src] }; setDraft(nf); setF(nf); }),
+    ),
+  ];
+  const normal = outcomes.filter((o) => !/nuovo lead/i.test(o.label));
+  const fromNew = outcomes.filter((o) => /nuovo lead/i.test(o.label));
+  const csv = () =>
+    downloadCsv(`report-${mode}.csv`, [['Lead', 'Regione', 'Provincia', 'Fonte', 'Campagna', 'Prodotto', 'Ultimo esito'], ...viewList.map((l) => [l.label, s(l.data.lead_region), s(l.data.lead_province), s(l.data.lead_source), s(l.data.campaign), s(l.data.product_interest), codeOf(l)])]);
+  const [dl, setDl] = useState(0);
+  useEffect(() => {
+    if (dl > 0) csv();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [dl]);
   const search = () => {
     setF(draft);
-    if (draft.view === 'Excel')
-      downloadCsv(`report-${mode}.csv`, [['Lead', 'Regione', 'Provincia', 'Fonte', 'Campagna', 'Prodotto', 'Ultimo esito'], ...ls.map((l) => [l.label, s(l.data.lead_region), s(l.data.lead_province), s(l.data.lead_source), s(l.data.campaign), s(l.data.product_interest), codeOf(l)])]);
+    if (draft.view === 'Excel') setDl((n) => n + 1);
   };
+  const reset = () => { setDraft(EMPTY); setF(EMPTY); };
+  const toggleCode = (code: string) => {
+    const nf = { ...f, code: f.code.includes(code) ? f.code.filter((c) => c !== code) : [...f.code, code] };
+    setDraft(nf);
+    setF(nf);
+  };
+  const dayData = count(ls, (l) => dmy(arrival(l))).sort((a, b) => dkey(a[0]).localeCompare(dkey(b[0])));
   return (
     <>
-      <fieldset className="cc-filters rp-filters" onKeyDown={(e) => e.key === 'Enter' && search()}>
-        <legend>Filtri</legend>
-        <label>Da data<input type="date" value={draft.from} onChange={set('from')} /></label>
-        <label>A data<input type="date" value={draft.to} onChange={set('to')} /></label>
-        <label>Provenienza<select value={draft.origin} onChange={set('origin')}><option value="">Tutti</option><option value="mkt">Acquisiti da MKT</option><option value="manual">Inseriti manualmente</option></select></label>
-        <label>Contatto<select value={draft.type} onChange={set('type')}><option value="">Tutti</option><option>B2C</option><option>B2B</option></select></label>
-        <label>Comune<input value={draft.city} onChange={set('city')} /></label>
-        <label>Provincia<input value={draft.province} onChange={set('province')} /></label>
-        <label>Regione<select value={draft.region} onChange={set('region')}><option value="">Tutte</option>{regions.map((r) => <option key={r}>{r}</option>)}</select></label>
-        <label>Fonte<input value={draft.source} onChange={set('source')} /></label>
-        <label>Prodotto di interesse<input value={draft.product} onChange={set('product')} /></label>
-        <label>Campagna<input value={draft.campaign} onChange={set('campaign')} /></label>
-        <label>Esito delle chiamate<select value={draft.code} onChange={set('code')}><option value="">Tutti</option>{outcomes.map((o) => <option key={o.id} value={s(o.data.code)}>{s(o.data.code)} · {o.label}</option>)}</select></label>
-        <label className="inline"><input type="checkbox" checked={draft.detail} onChange={set('detail')} /> Dett. giornaliero</label>
-        <label>Visualizzazione<select value={draft.view} onChange={set('view')}><option>Web</option><option>Excel</option></select></label>
-        <button type="button" className="primary" onClick={search}>Filtra</button>
-        <button type="button" className="cc-reset" title="Azzera filtri" aria-label="Azzera filtri" onClick={() => { setDraft(EMPTY); setF(EMPTY); }}>🗑</button>
-      </fieldset>
-      <div className="rp-charts">
-        <BarChart title={`Lead acquisiti (${ls.length})`} data={acquired.map(([l, n]) => [`${l} (${pct(n, ls.length)})`, n])} />
-        <BarChart title={`Lead contattati (${contacted.length})`} data={byCode(contacted)} note="Per ultimo esito" />
-        <BarChart title={`Lead idonei (${idonei.length})`} data={byCode(idonei)} />
-        {mode === 'lead' ? (
-          <BarChart title="Lead per regione" data={count(ls, (l) => s(l.data.lead_region))} note="Dettaglio per provincia nel report Lead per regione" />
-        ) : (
-          <BarChart title="Lead contattati per provincia" data={count(contacted, (l) => s(l.data.lead_province))} />
-        )}
-        <BarChart title="Fonte del lead" data={count(ls, (l) => s(l.data.lead_source))} />
-        {mode === 'lead' && <BarChart title="Fonte del lead (non idonei)" data={count(nonIdonei, (l) => s(l.data.lead_source))} />}
-        <BarChart title="Campagne per lead acquisiti" data={count(ls, (l) => s(l.data.campaign))} />
-        <BarChart title="Prodotti di interesse per lead acquisiti" data={count(ls, (l) => s(l.data.product_interest))} />
-        <BarChart title="Lead acquisiti per giorno" data={count(ls, (l) => dmy(arrival(l))).sort((a, b) => a[0].split('/').reverse().join('').localeCompare(b[0].split('/').reverse().join('')))} />
+      <div className="cc-scroll no-print">
+        <table className="table tc-lf" onKeyDown={(e) => e.key === 'Enter' && (e.target as HTMLElement).tagName !== 'SUMMARY' && search()}>
+          <thead>
+            <tr><th>Data</th><th>Tipo lead</th>{mode === 'lead' ? <th>Località</th> : null}<th>Regione</th>{mode === 'regioni' ? <th>Provincia</th> : null}<th>Fonte</th><th>Prodotto di interesse</th><th>Campagna</th><th>Esito delle chiamate</th><th>Visualizzazione</th><th>Azioni</th></tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td><label>Da data<input type="date" value={draft.from} onChange={text('from')} /></label><label>A data<input type="date" value={draft.to} onChange={text('to')} /></label></td>
+              <td>
+                <label>Provenienza<select value={draft.origin} onChange={(e) => set('origin', e.target.value)}><option value="">Tutti</option><option value="mkt">Acquisiti da MKT</option><option value="manual">Inseriti manualmente</option></select></label>
+                <label>Contatto<select value={draft.type} onChange={(e) => set('type', e.target.value)}><option value="">Tutti</option><option>B2C</option><option>B2B</option></select></label>
+              </td>
+              {mode === 'lead' && <td><label>Comune<input placeholder="Città.." value={draft.city} onChange={text('city')} /></label><label>Provincia<input placeholder="Provincia.." value={draft.province} onChange={text('province')} /></label></td>}
+              <td><Multi label="Regione" value={draft.region} options={regions} onChange={(v) => setDraft((p) => ({ ...p, region: v, provinces: [] }))} /></td>
+              {mode === 'regioni' && <td><Multi label="Provincia" value={draft.provinces} options={Array.from(new Set(d.leads.filter((l) => has(draft.region, l.data.lead_region)).map((l) => s(l.data.lead_province)).filter(Boolean))).sort()} onChange={(v) => set('provinces', v)} /></td>}
+              <td><Multi label="Fonte" value={draft.source} options={sources} onChange={(v) => set('source', v)} /></td>
+              <td><Multi label="Prodotto di interesse" value={draft.product} options={products} onChange={(v) => set('product', v)} /></td>
+              <td><Multi label="Campagna" value={draft.campaign} options={campaigns} onChange={(v) => set('campaign', v)} /></td>
+              <td><Multi label="Esito delle chiamate" value={draft.code} options={outcomes.map((o) => s(o.data.code))} onChange={(v) => set('code', v)} /></td>
+              <td>
+                <label className="inline"><input type="checkbox" checked={draft.detail} onChange={(e) => set('detail', e.target.checked)} /> Dett. giornaliero</label>
+                <select aria-label="Visualizzazione" value={draft.view} onChange={(e) => set('view', e.target.value)}>{VIEWS.map((v) => <option key={v}>{v}</option>)}</select>
+              </td>
+              <td className="tc-lf-act">
+                <button type="button" className="primary" onClick={search}>Filtra</button>
+                <button type="button" className="cc-reset" title="Azzera filtri" aria-label="Azzera filtri" onClick={reset}>🗑</button>
+              </td>
+            </tr>
+          </tbody>
+        </table>
       </div>
-      <Matrix title={mode === 'lead' ? 'Lead' : 'Lead per regione'} infoHead={['Durata media', 'Tot. Chiamati']} rows={rows} outcomes={outcomes} />
+      {mode === 'lead' ? (
+        <div className="rp-charts">
+          <ColorBars title={`Lead acquisiti (${ls.length})`} total={ls.length} bars={acquired.map(([label, value], i) => ({ label, value, color: ACQ_COLORS[i] }))} />
+          <ColorBars title={`Lead contattati (${contacted.length})`} total={contacted.length} bars={outBars(contacted)} />
+          <ColorBars title={`Lead idonei (${idonei.length})`} total={idonei.length} bars={outBars(idonei, IDONEI)} />
+          <ColorBars title="Lead per regione" total={ls.length} bars={catBars(ls, (l) => s(l.data.lead_region), regions).filter((b) => b.value > 0)} action={<Link className="tc-pill" to="/callcenter/report/regioni">Vai a report regione</Link>} />
+          <ColorBars title="Fonte del lead" total={ls.length} bars={catBars(ls, (l) => s(l.data.lead_source), sources)} />
+          <ColorBars title="Fonte del lead (non idonei)" total={nonIdonei.length} bars={catBars(nonIdonei, (l) => s(l.data.lead_source), sources)} />
+          <ColorBars title="Campagne per lead acquisiti" total={ls.length} bars={catBars(ls, (l) => s(l.data.campaign), campaigns)} />
+          <ColorBars title="Prodotti di interesse per lead acquisiti" total={ls.length} bars={catBars(ls, (l) => s(l.data.product_interest), products)} />
+        </div>
+      ) : (
+        <>
+          <div className="tc-reg-top">
+            <ColorBars title={`Lead acquisiti (${ls.length})`} total={ls.length} bars={acquired.map(([label, value], i) => ({ label, value, color: ACQ_COLORS[i] }))} />
+            <ColChart title="Lead contattati per provincia" withCount data={count(contacted, (l) => s(l.data.lead_province)).map(([k, v]): [string, number] => [k, v])} />
+          </div>
+          <div className="tc-reg-3">
+            <ColorBars title="Fonte del lead" total={ls.length} bars={catBars(ls, (l) => s(l.data.lead_source), sources)} />
+            <ColorBars title="Campagne per lead acquisiti" total={ls.length} bars={catBars(ls, (l) => s(l.data.campaign), campaigns)} />
+            <ColorBars title="Prodotti di interesse per lead acquisiti" total={ls.length} bars={catBars(ls, (l) => s(l.data.product_interest), products)} />
+          </div>
+        </>
+      )}
+      <ColChart title="Lead acquisiti per giorno" data={dayData} />
+      <Tiles outcomes={outcomes} active={new Set(f.code)} onToggle={toggleCode} />
+      <section className="cc-box">
+        <div className="cc-box-head">
+          <h2>{mode === 'lead' ? 'Lead' : 'Lead per regione'}</h2>
+          <button type="button" onClick={csv}>Excel (CSV)</button>
+        </div>
+        <div className="cc-scroll">
+          <table className="table rp-matrix tc-mx">
+            <thead>
+              <tr>
+                <th colSpan={3}>Info chiamata</th>
+                <th colSpan={normal.length}>Esito chiamata</th>
+                <th colSpan={fromNew.length}>Esito chiamata da inserimento lead</th>
+              </tr>
+              <tr>
+                <th />
+                <th>Durata media</th>
+                <th>Tot. Chiamati</th>
+                {[...normal, ...fromNew].map((o) => <th key={o.id} title={o.label} style={{ background: colorOf(s(o.data.code)), color: '#fff' }}>{s(o.data.code)}</th>)}
+              </tr>
+            </thead>
+            <tbody>
+              {tableRows.map((r) => (
+                <tr key={r.label}>
+                  <td className="tc-mx-l">{r.onClick ? <button type="button" className="link" onClick={r.onClick}>{r.label}</button> : r.label}</td>
+                  <td>{r.avg}</td>
+                  <td>{r.total}</td>
+                  {[...normal, ...fromNew].map((o) => {
+                    const n = r.counts.get(s(o.data.code)) ?? 0;
+                    return <td key={o.id} style={{ background: `${colorOf(s(o.data.code))}${r.onClick ? '26' : '55'}` }}>{n}<div className="muted small">({pct1(n, r.total)})</div></td>;
+                  })}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </section>
     </>
   );
 }
