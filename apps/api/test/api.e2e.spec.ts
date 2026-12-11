@@ -356,6 +356,7 @@ describe('attività e calendario', () => {
     await client.query(`DELETE FROM profile_module_permissions WHERE module = 'Activities'`);
     await client.query(`DELETE FROM modules WHERE name = 'Activities'`);
     await client.query(`DELETE FROM fields WHERE module = 'Accounts' AND name = 'pec'`);
+    await client.query(`UPDATE fields SET required = true WHERE module = 'Calls' AND name = 'contact_id'`);
     await client.query(`UPDATE modules SET label = 'Aziende', label_singular = 'Azienda' WHERE name = 'Accounts'`);
     // un elenco con un valore personalizzato dell'azienda e senza uno dei valori standard
     await client.query(
@@ -372,6 +373,7 @@ describe('attività e calendario', () => {
       'other: valori Accounts.account_type (Concorrente)',
       'other: campo Accounts.pec',
       'other: modulo Activities',
+      'other: Calls.contact_id non più obbligatorio',
     ]);
     const meta = await as('other').get('/modules/Accounts');
     expect(meta.body.label).toBe('Clienti');
@@ -379,6 +381,8 @@ describe('attività e calendario', () => {
       'Cliente', 'Prospect', 'Partner', 'Fornitore', 'Rivenditore', 'Concorrente',
     ]);
     expect((await as('other').get('/records/Activities')).status).toBe(200);
+    expect(meta.body.fields.length).toBeGreaterThan(0);
+    expect((await as('other').get('/modules/Calls')).body.fields.find((f: any) => f.name === 'contact_id').required).toBe(false);
     expect(await ensureStandardModules(pool)).toEqual([]);
   });
 });
