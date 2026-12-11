@@ -552,3 +552,12 @@ label.inline { display: flex; align-items: center; gap: 8px; }
 /* lavagna: intestazioni come TNC */
 .ag-filter thead th, .ag-board-t thead th { background: #e2e0ef; font-size: 15px; font-weight: 700; color: #111; }
 .ag-board-t th[scope=row] { width: 220px; font-size: 14px; }
+
+/* report lavagna come TNC */
+.cc-rep-title { font-size: 16px; margin: 16px 0 8px; }
+.cc-rep { width: 100%; }
+.cc-rep thead th { background: #e2e0ef; font-size: 15px; font-weight: 700; text-align: left; }
+.cc-rep tbody th { text-align: center; font-weight: 700; }
+.cc-rep .cc-num { width: 120px; text-align: center; }
+.cc-rep .cc-c { text-align: center; }
+.cc-rep-day td { background: #f1f0f7; font-weight: 700; }
