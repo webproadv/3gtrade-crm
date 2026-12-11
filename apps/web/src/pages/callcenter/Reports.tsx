@@ -5,7 +5,7 @@ import type { CrmRecord, ListResult } from '../../types';
 import { dayKey, downloadCsv, loadAll } from './common';
 
 /* ───────── dati e utilità comuni ───────── */
-type Data = {
+export type Data = {
   calls: CrmRecord[];
   leads: CrmRecord[];
   outcomes: CrmRecord[];
@@ -184,7 +184,7 @@ export function ReportPage() {
   return (
     <div className="cc">
       <p className="no-print"><Link to="/callcenter/report">← Tutti i report</Link></p>
-      <h1>{meta ? `Report ${meta.title.toLowerCase()}` : 'Report'}</h1>
+      <h1>{kind === 'lead-pdf' ? 'Genera report Lead PDF' : meta ? `Report ${meta.title.toLowerCase()}` : 'Report'}</h1>
       {error && <div className="error">{error}</div>}
       {!d && !error && <p className="muted">Caricamento…</p>}
       {d && kind === 'chiamate' && <CallsReport d={d} />}
@@ -497,53 +497,43 @@ function AgentsReport({ d }: { d: Data }) {
 /* ───────── Lead PDF ───────── */
 function LeadPdf({ d }: { d: Data }) {
   const today = new Date();
-  const [from, setFrom] = useState(dayKey(addDay(today, -30)));
+  const [from, setFrom] = useState(dayKey(addDay(today, -7)));
   const [to, setTo] = useState(dayKey(today));
   const [prov, setProv] = useState(false);
-  const [gen, setGen] = useState(false);
-  const ls = d.leads.filter((l) => {
-    const day = dayKey(new Date(s(l.data.arrived_at ?? l.createdAt)));
-    return day >= from && day <= to;
-  });
-  const called = new Set(d.calls.map((c) => s(c.data.lead_id)));
-  const regions = count(ls, (l) => s(l.data.lead_region));
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState('');
+  async function generate() {
+    setErr('');
+    if (!from || !to || from > to) return setErr('Intervallo di date non valido');
+    setBusy(true);
+    try {
+      const { buildLeadPdf } = await import('./leadPdf');
+      const blob = await buildLeadPdf(d, { from, to, provinces: prov });
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(blob);
+      a.download = `report_callcenter_${from.split('-').reverse().join('')}_${to.split('-').reverse().join('')}.pdf`;
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+    } catch (e) {
+      setErr(e instanceof Error ? e.message : 'Errore nella generazione del PDF');
+    } finally {
+      setBusy(false);
+    }
+  }
   return (
     <>
-      <fieldset className="cc-filters no-print">
-        <legend>Genera report Lead PDF</legend>
-        <label>Da data<input type="date" value={from} onChange={(e) => setFrom(e.target.value)} /></label>
-        <label>A data<input type="date" value={to} onChange={(e) => setTo(e.target.value)} /></label>
-        <label className="inline"><input type="checkbox" checked={prov} onChange={(e) => setProv(e.target.checked)} /> Includi dettaglio province</label>
-        <button type="button" className="primary" onClick={() => setGen(true)}>Genera</button>
-        {gen && <button type="button" onClick={() => window.print()}>Stampa / salva PDF</button>}
-      </fieldset>
-      {gen && (
-        <section className="cc-box">
-          <h2>Report Lead dal {dmy(new Date(`${from}T00:00:00`))} al {dmy(new Date(`${to}T00:00:00`))}</h2>
-          <p>Lead acquisiti: <b>{ls.length}</b> · contattati: <b>{ls.filter((l) => called.has(l.id)).length}</b> · non contattati: <b>{ls.filter((l) => !called.has(l.id)).length}</b></p>
-          <table className="table">
-            <thead><tr><th>Regione</th>{prov && <th>Provincia</th>}<th>Lead</th><th>Contattati</th></tr></thead>
-            <tbody>
-              {regions.length === 0 && <tr><td colSpan={4} className="muted">Nessun lead nel periodo.</td></tr>}
-              {regions.map(([r]) => {
-                const inR = ls.filter((l) => (s(l.data.lead_region) || 'Non indicato') === r);
-                const provs = prov ? count(inR, (l) => s(l.data.lead_province)) : [['', inR.length] as [string, number]];
-                return provs.map(([p]) => {
-                  const list = prov ? inR.filter((l) => (s(l.data.lead_province) || 'Non indicato') === p) : inR;
-                  return (
-                    <tr key={`${r}|${p}`}>
-                      <td>{r}</td>
-                      {prov && <td>{p}</td>}
-                      <td>{list.length}</td>
-                      <td>{list.filter((l) => called.has(l.id)).length}</td>
-                    </tr>
-                  );
-                });
-              })}
-            </tbody>
-          </table>
-        </section>
-      )}
+      {err && <div className="error">{err}</div>}
+      <table className="table cc-rep">
+        <thead><tr><th>Da data</th><th>A data</th><th style={{ textAlign: 'center' }}>Includi dettaglio province</th><th style={{ textAlign: 'center' }}>Azioni</th></tr></thead>
+        <tbody>
+          <tr>
+            <td><input type="date" aria-label="Da data" value={from} onChange={(e) => setFrom(e.target.value)} /></td>
+            <td><input type="date" aria-label="A data" value={to} onChange={(e) => setTo(e.target.value)} /></td>
+            <td style={{ textAlign: 'center' }}><input type="checkbox" aria-label="Includi dettaglio province" checked={prov} onChange={(e) => setProv(e.target.checked)} /></td>
+            <td style={{ textAlign: 'center' }}><button type="button" className="primary" disabled={busy} onClick={generate}>{busy ? 'Generazione…' : 'Genera PDF'}</button></td>
+          </tr>
+        </tbody>
+      </table>
     </>
   );
 }
