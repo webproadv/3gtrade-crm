@@ -762,7 +762,8 @@ describe('call center', () => {
     expect((await as('rep1').get('/records/Calls')).status).toBe(403);
     const ccMods = (await as('cc').get('/modules')).body.map((m: any) => m.name);
     expect(ccMods).toEqual(expect.arrayContaining(['Calls', 'Agents', 'Zones', 'Leads', 'Contacts']));
-    expect(ccMods).not.toContain('Opportunities');
+    // il centralino vede tutto il CRM (anche opportunità e PDA)
+    expect(ccMods).toEqual(expect.arrayContaining(['Opportunities', 'SalesOrders', 'Products']));
   });
 
   it('applica i controlli per esito', async () => {
@@ -1297,7 +1298,39 @@ describe('call center: lead, agenda, dati di esempio', () => {
     const seen = await as('cc').get('/records/Leads?pageSize=200');
     expect(seen.body.items.some((l: any) => l.id === mine.body.id)).toBe(true);
     expect((await as('cc').get(`/records/Leads/${mine.body.id}`)).status).toBe(200);
-    expect((await as('manager').get('/modules')).body.map((m: any) => m.name)).toEqual(expect.arrayContaining(['Calls', 'Agents']));
+    // il responsabile vendite ha i permessi dei commerciali: niente TNC, ma l'agenda sì
+    const mgrMods = (await as('manager').get('/modules')).body.map((m: any) => m.name);
+    expect(mgrMods).toEqual(expect.arrayContaining(['Leads', 'Opportunities', 'Agents']));
+    expect(mgrMods).not.toContain('Calls');
+    expect((await as('manager').get(`/records/Leads/${mine.body.id}`)).status).toBe(200);
+  });
+
+  it('il responsabile indicato sull\'utente limita chi vede i suoi collaboratori; la direzione vede tutto ma non configura', async () => {
+    const admin = as('admin');
+    const mk = async (email: string, roleId: string, managerId?: string) =>
+      (await admin.post('/admin/users', { email, password: PASSWORD, firstName: 'T', lastName: email, roleId, managerId })).body.id as string;
+    const m2 = await mk('manager2@acme.test', acme.roles.salesManager);
+    const m1 = (await admin.get('/admin/users')).body.find((u: any) => u.email === 'manager@acme.test').id;
+    const r3 = await mk('rep3@acme.test', acme.roles.salesRep, m2);
+    tokens.rep3 = await login('acme', 'rep3@acme.test');
+    tokens.manager2 = await login('acme', 'manager2@acme.test');
+    const lead = await as('rep3').post('/records/Leads', { data: { first_name: 'Di', last_name: 'Rep3', lead_status: 'Nuovo' } });
+    expect(lead.status).toBe(201);
+    expect((await as('manager2').get(`/records/Leads/${lead.body.id}`)).status).toBe(200);
+    expect((await as('manager').get(`/records/Leads/${lead.body.id}`)).status).toBe(403);
+    // niente cicli: il responsabile non può essere un proprio collaboratore
+    expect((await admin.patch(`/admin/users/${m2}`, { managerId: r3 })).status).toBe(400);
+    expect((await admin.patch(`/admin/users/${r3}`, { managerId: m1 })).status).toBe(200);
+    expect((await as('manager2').get(`/records/Leads/${lead.body.id}`)).status).toBe(403);
+    expect((await as('manager').get(`/records/Leads/${lead.body.id}`)).status).toBe(200);
+
+    await mk('dir@acme.test', acme.roles.ceo);
+    tokens.dir = await login('acme', 'dir@acme.test');
+    expect((await as('dir').get(`/records/Leads/${lead.body.id}`)).status).toBe(200);
+    expect((await as('dir').get('/records/Calls')).status).toBe(200);
+    expect((await as('dir').post('/records/Accounts', { data: { name: 'Dalla direzione' } })).status).toBe(201);
+    expect((await as('dir').post('/records/CallOutcomes', { data: { name: 'X', code: 'XX' } })).status).toBe(403);
+    expect((await as('dir').get('/admin/users')).status).toBe(403);
   });
 
   it('slot personale del consulente: il centralino non può prenotarvi; le specifiche dell\'agente delimitano la presa', async () => {

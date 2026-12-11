@@ -18,6 +18,7 @@ const mapUser = (u: any) => ({
   roleId: u.role_id,
   roleName: u.role_name,
   isAdmin: u.is_admin,
+  managerId: u.manager_id,
   active: u.active,
   createdAt: u.created_at,
 });
@@ -38,13 +39,14 @@ export class AdminService {
   async createUser(
     tx: Tx,
     sec: SecurityContext,
-    b: { email: string; password: string; firstName: string; lastName: string; roleId: string; isAdmin?: boolean },
+    b: { email: string; password: string; firstName: string; lastName: string; roleId: string; isAdmin?: boolean; managerId?: string | null },
   ) {
     await this.ensureRole(tx, b.roleId);
+    if (b.managerId) await this.ensureManager(tx, null, b.managerId);
     const r = await tx.query(
-      `INSERT INTO users (tenant_id, email, password_hash, first_name, last_name, role_id, is_admin)
-       VALUES ($1, lower($2), $3, $4, $5, $6, $7) RETURNING id`,
-      [sec.tenantId, b.email, await hashPassword(b.password), b.firstName, b.lastName, b.roleId, !!b.isAdmin],
+      `INSERT INTO users (tenant_id, email, password_hash, first_name, last_name, role_id, is_admin, manager_id)
+       VALUES ($1, lower($2), $3, $4, $5, $6, $7, $8) RETURNING id`,
+      [sec.tenantId, b.email, await hashPassword(b.password), b.firstName, b.lastName, b.roleId, !!b.isAdmin, b.managerId || null],
     );
     return this.getUser(tx, r.rows[0].id);
   }
@@ -53,7 +55,7 @@ export class AdminService {
     tx: Tx,
     sec: SecurityContext,
     id: string,
-    b: Partial<{ email: string; password: string; firstName: string; lastName: string; roleId: string; isAdmin: boolean; active: boolean }>,
+    b: Partial<{ email: string; password: string; firstName: string; lastName: string; roleId: string; isAdmin: boolean; active: boolean; managerId: string | null }>,
   ) {
     await this.getUser(tx, id);
     if (id === sec.userId && (b.active === false || b.isAdmin === false)) {
@@ -72,9 +74,26 @@ export class AdminService {
     if (b.lastName !== undefined) set('last_name', b.lastName);
     if (b.roleId !== undefined) set('role_id', b.roleId);
     if (b.isAdmin !== undefined) set('is_admin', b.isAdmin);
+    if (b.managerId !== undefined) {
+      if (b.managerId) await this.ensureManager(tx, id, b.managerId);
+      set('manager_id', b.managerId || null);
+    }
     if (b.active !== undefined) set('active', b.active);
     if (sets.length) await tx.query(`UPDATE users SET ${sets.join(', ')} WHERE id = $1`, params);
     return this.getUser(tx, id);
+  }
+
+  /** Il responsabile deve esistere e non può essere l'utente stesso né un suo collaboratore (niente cicli). */
+  private async ensureManager(tx: Tx, userId: string | null, managerId: string) {
+    if (!(await tx.query(`SELECT 1 FROM users WHERE id = $1`, [managerId])).rowCount) throw new BadRequestException('Responsabile inesistente');
+    if (!userId) return;
+    const cycle = await tx.query(
+      `WITH RECURSIVE up AS (SELECT id, manager_id FROM users WHERE id = $1
+         UNION SELECT u.id, u.manager_id FROM users u JOIN up ON u.id = up.manager_id)
+       SELECT 1 FROM up WHERE id = $2`,
+      [managerId, userId],
+    );
+    if (cycle.rowCount) throw new BadRequestException('Il responsabile non può essere l\'utente stesso o un suo collaboratore');
   }
 
   private async getUser(tx: Tx, id: string) {

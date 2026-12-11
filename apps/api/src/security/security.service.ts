@@ -39,10 +39,18 @@ export class SecurityService {
       )
     ).rows;
 
-    // utenti con ruolo uguale o subordinato: il proprio + quelli il cui path inizia con il mio
+    // l'utente stesso + i suoi collaboratori diretti e indiretti (responsabile indicato sull'utente);
+    // gli utenti senza responsabile restano visibili ai ruoli superiori (gerarchia dei ruoli)
     const owners = await tx.query(
-      `SELECT u.id FROM users u JOIN roles r ON r.id = u.role_id
-        WHERE u.id = $1 OR r.path LIKE $2 || '::%'`,
+      `WITH RECURSIVE team AS (
+         SELECT id FROM users WHERE id = $1
+         UNION
+         SELECT u.id FROM users u JOIN team t ON u.manager_id = t.id
+       )
+       SELECT id FROM team
+       UNION
+       SELECT u.id FROM users u JOIN roles r ON r.id = u.role_id
+        WHERE u.manager_id IS NULL AND r.path LIKE $2 || '::%'`,
       [userId, user.path],
     );
 

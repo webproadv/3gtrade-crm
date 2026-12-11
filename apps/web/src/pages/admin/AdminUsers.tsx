@@ -9,6 +9,7 @@ interface User {
   roleId: string;
   roleName: string;
   isAdmin: boolean;
+  managerId: string | null;
   active: boolean;
 }
 interface Role {
@@ -68,6 +69,7 @@ export function AdminUsers() {
               <th>Nome</th>
               <th>Email</th>
               <th>Ruolo</th>
+              <th>Responsabile</th>
               <th>Amministratore</th>
               <th>Attivo</th>
             </tr>
@@ -87,6 +89,18 @@ export function AdminUsers() {
                         {r.name}
                       </option>
                     ))}
+                  </select>
+                </td>
+                <td>
+                  <select value={u.managerId ?? ''} onChange={(e) => patch(u.id, { managerId: e.target.value || null })}>
+                    <option value="">—</option>
+                    {users
+                      .filter((m) => m.id !== u.id && m.active)
+                      .map((m) => (
+                        <option key={m.id} value={m.id}>
+                          {m.firstName} {m.lastName}
+                        </option>
+                      ))}
                   </select>
                 </td>
                 <td>

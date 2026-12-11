@@ -107,13 +107,58 @@ export async function ensureCentralino(tx: Tx, tenantId: string): Promise<string
   ).rows[0].id;
   await tx.query(`UPDATE roles SET path = $2 WHERE id = $1`, [roleId, parent ? `${parent.path}::${roleId}` : roleId]);
   await tx.query(`INSERT INTO role_profiles (tenant_id, role_id, profile_id) VALUES ($1, $2, $3)`, [tenantId, roleId, profileId]);
-  // il responsabile vendite (manager) usa anche lui la parte TNC: il profilo si somma a quello delle vendite
-  await tx.query(
-    `INSERT INTO role_profiles (tenant_id, role_id, profile_id)
-     SELECT $1, id, $2 FROM roles WHERE name = 'Responsabile vendite' ON CONFLICT DO NOTHING`,
-    [tenantId, profileId],
-  );
   return roleId;
+}
+
+/**
+ * Modello dei permessi per profilo:
+ *  - Centralino: vede e scrive su tutto (tutte le agende, compreso il manager); elimina solo i dati del call center;
+ *  - Direzione: vede tutto e gestisce i dati, ma non gli archivi di configurazione (non è amministratore);
+ *  - Vendite (commerciali e responsabile vendite): solo CRM, solo i propri record e quelli dei collaboratori, niente TNC.
+ * Gli archivi di configurazione (restrictedActions) restano all'amministratore.
+ */
+export async function applyPermissionModel(tx: Tx, tenantId: string) {
+  const modules = (await tx.query(`SELECT name FROM modules`)).rows.map((r) => r.name as string);
+  const restricted = new Map(STANDARD_MODULES.filter((m) => m.restrictedActions?.length).map((m) => [m.name, m]));
+  const profile = async (name: string, description: string) => {
+    const r = await tx.query(`SELECT id FROM profiles WHERE name = $1`, [name]);
+    if (r.rows[0]) return r.rows[0].id as string;
+    return (await tx.query(`INSERT INTO profiles (tenant_id, name, description) VALUES ($1, $2, $3) RETURNING id`, [tenantId, name, description]))
+      .rows[0].id as string;
+  };
+  const centralino = await profile('Centralino', 'Funzioni del call center (come TNC): chiamate, lead, agenti, archivi');
+  const direzione = await profile('Direzione', 'Vede tutto e gestisce i dati; non modifica la configurazione');
+  for (const m of modules) {
+    const cc = CALLCENTER_MODULES.includes(m);
+    for (const [pid, del] of [
+      [centralino, cc],
+      [direzione, true],
+    ] as [string, boolean][]) {
+      await tx.query(
+        `INSERT INTO profile_module_permissions (tenant_id, profile_id, module, can_view, can_create, can_edit, can_delete, can_view_all)
+         VALUES ($1, $2, $3, true, true, true, $4, true)
+         ON CONFLICT (profile_id, module) DO UPDATE
+           SET can_view = true, can_create = true, can_edit = true, can_delete = $4, can_view_all = true`,
+        [tenantId, pid, m, del],
+      );
+      if (restricted.has(m)) await restrictActions(tx, restricted.get(m)!, pid);
+    }
+  }
+  // la Direzione usa il proprio profilo (l'amministratore resta tale grazie al flag sull'utente)
+  await tx.query(
+    `DELETE FROM role_profiles WHERE role_id IN (SELECT id FROM roles WHERE name = 'Direzione')
+        AND profile_id IN (SELECT id FROM profiles WHERE name = 'Amministratore')`,
+  );
+  await tx.query(
+    `INSERT INTO role_profiles (tenant_id, role_id, profile_id) SELECT $1, id, $2 FROM roles WHERE name = 'Direzione' ON CONFLICT DO NOTHING`,
+    [tenantId, direzione],
+  );
+  // il responsabile vendite ha i permessi dei commerciali: niente più profilo Centralino
+  await tx.query(
+    `DELETE FROM role_profiles WHERE profile_id = $1 AND role_id IN (SELECT id FROM roles WHERE name = 'Responsabile vendite')`,
+    [centralino],
+  );
+  await tx.query(`UPDATE tenants SET permissions_v2_at = now() WHERE id = $1`, [tenantId]);
 }
 
 /** Rapporti di esempio condivisi, di proprietà dell'amministratore indicato. */
@@ -161,8 +206,8 @@ async function insertDefaultWorkflows(tx: Tx, tenantId: string, ownerId: string)
 export async function ensureStandardModules(pool: Pool): Promise<string[]> {
   const added: string[] = [];
   const tenants = (
-    await pool.query<{ id: string; slug: string; default_reports_at: Date | null; default_workflows_at: Date | null }>(
-      `SELECT id, slug, default_reports_at, default_workflows_at FROM tenants`,
+    await pool.query<{ id: string; slug: string; default_reports_at: Date | null; default_workflows_at: Date | null; permissions_v2_at: Date | null }>(
+      `SELECT id, slug, default_reports_at, default_workflows_at, permissions_v2_at FROM tenants`,
     )
   ).rows;
   for (const t of tenants) {
@@ -234,6 +279,10 @@ export async function ensureStandardModules(pool: Pool): Promise<string[]> {
       const relaxed = await tx.query(`UPDATE fields SET required = false WHERE module = 'Calls' AND name = 'contact_id' AND required`);
       if (relaxed.rowCount) added.push(`${t.slug}: Calls.contact_id non più obbligatorio`);
       if (await ensureCentralino(tx, t.id)) added.push(`${t.slug}: profilo e ruolo Centralino`);
+      if (!t.permissions_v2_at) {
+        await applyPermissionModel(tx, t.id);
+        added.push(`${t.slug}: permessi Centralino, Direzione e Vendite`);
+      }
       // agende: ogni slot è visibile al suo consulente e al centralino (non ai colleghi); lo slot appartiene al consulente dell'agenda
       await tx.query(`UPDATE modules SET sharing = 'private' WHERE name = 'AgentSlots' AND sharing = 'public_read'`);
       await tx.query(
@@ -330,6 +379,7 @@ export async function provisionTenant(pool: Pool, t: NewTenant) {
     ).rows[0].id;
 
     const centralinoRole = await ensureCentralino(tx, tenantId);
+    await applyPermissionModel(tx, tenantId);
     await insertDefaultReports(tx, tenantId, adminId);
     await seedCallOutcomes(tx, tenantId, adminId);
     await insertDefaultWorkflows(tx, tenantId, adminId);
