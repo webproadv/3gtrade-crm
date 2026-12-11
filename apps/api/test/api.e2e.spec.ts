@@ -1385,6 +1385,16 @@ describe('call center: lead, agenda, dati di esempio', () => {
     expect(mailer().sentForTest.length).toBe(again);
   });
 
+  it('chiamate customer care: il centralino le registra e le vede, le vendite no', async () => {
+    const mk = await as('cc').post('/records/CustomerCareCalls', { data: { phone: '3331112222', party_type: 'Cliente', nature: 'Collaudi', ticket: 'Si', sentiment_start: '3', sentiment_end: '6', call_at: new Date().toISOString() } });
+    expect(mk.status).toBe(201);
+    const bad = await as('cc').post('/records/CustomerCareCalls', { data: { phone: '3331112222', nature: 'Inventata' } });
+    expect(bad.status).toBe(400);
+    const list = await as('cc').get('/records/CustomerCareCalls?pageSize=50');
+    expect(list.body.items.some((x: any) => x.id === mk.body.id)).toBe(true);
+    expect((await as('rep1').get('/records/CustomerCareCalls?pageSize=50')).status).toBe(403);
+  });
+
   it('il pulsante "dati di esempio" è solo per l\'amministratore e non duplica', async () => {
     expect((await as('rep1').post('/admin/sample-data', { password: 'password123' })).status).toBe(403);
     expect((await as('admin').post('/admin/sample-data', { password: 'corta' })).status).toBe(400);

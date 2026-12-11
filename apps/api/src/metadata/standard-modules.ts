@@ -237,10 +237,26 @@ const LEADS: StandardModule = {
 };
 
 /** Moduli della zona "Call center" (funzioni TNC): visibili al profilo Centralino e all'amministratore, non alle vendite. */
-export const CALLCENTER_MODULES = ['Calls', 'CallOutcomes', 'CallSettings', 'Zones', 'CallOperators', 'CallScripts', 'MessageTemplates', 'Agents', 'AgentSlots'];
+export const CALLCENTER_MODULES = ['Calls', 'CustomerCareCalls', 'CallOutcomes', 'CallSettings', 'Zones', 'CallOperators', 'CallScripts', 'MessageTemplates', 'Agents', 'AgentSlots'];
 
 /** Moduli del CRM che il Centralino usa insieme al call center: vede e modifica, non elimina. */
 export const CENTRALINO_CRM_MODULES = ['Leads', 'Contacts', 'Accounts', 'Activities'];
+
+/** Natura delle chiamate di customer care (come in TNC). */
+export const CUSTOMER_CARE_NATURES = [
+  'Allacci',
+  'Amministrazione',
+  'App My Lenergy',
+  'Assistenza tecnica',
+  'Backoffice commerciale',
+  'Call center',
+  'Collaudi',
+  'Infissi',
+  'Lenergy Power',
+  'Richiesta polizza',
+  'Sopralluoghi/installazioni',
+  'Studio tecnico',
+];
 
 /** Moduli standard creati per ogni nuovo tenant. */
 export const STANDARD_MODULES: StandardModule[] = [
@@ -556,6 +572,26 @@ export const STANDARD_MODULES: StandardModule[] = [
       { name: 'call_agent_first', label: 'Chiamare prima agente', type: 'boolean', block: 'Appuntamento' },
       { name: 'backoffice_notes', label: 'Note backoffice', type: 'textarea', block: 'Note' },
       { name: 'notes', label: 'Note chiamata', type: 'textarea', block: 'Note' },
+    ],
+  },
+  {
+    name: 'CustomerCareCalls',
+    label: 'Chiamate customer care',
+    labelSingular: 'Chiamata customer care',
+    icon: 'headphones',
+    labelFields: ['phone'],
+    sharing: 'private',
+    inheritPermissionsFrom: 'Calls',
+    fields: [
+      { name: 'phone', label: 'Numero', type: 'text', block: 'Chiamata', required: true, inList: true },
+      { name: 'party_type', label: 'Tipo utenza', type: 'picklist', block: 'Chiamata', required: true, inList: true, options: { values: ['Cliente', 'Fornitore'], default: 'Cliente' } },
+      { name: 'contact_id', label: 'Contatto', type: 'relation', block: 'Chiamata', inList: true, options: { module: 'Contacts' } },
+      { name: 'lead_id', label: 'Lead', type: 'relation', block: 'Chiamata', options: { module: 'Leads' } },
+      { name: 'nature', label: 'Natura chiamata', type: 'picklist', block: 'Chiamata', required: true, inList: true, options: { values: CUSTOMER_CARE_NATURES } },
+      { name: 'ticket', label: 'Ticket', type: 'picklist', block: 'Chiamata', inList: true, options: { values: ['Si', 'No', 'Sollecito'] } },
+      { name: 'sentiment_start', label: 'Sentiment iniziale cliente', type: 'picklist', block: 'Sentiment', options: { values: ['1', '2', '3', '4', '5', '6', '7'] } },
+      { name: 'sentiment_end', label: 'Sentiment finale cliente', type: 'picklist', block: 'Sentiment', options: { values: ['1', '2', '3', '4', '5', '6', '7'] } },
+      { name: 'call_at', label: 'Data e ora chiamata', type: 'datetime', block: 'Chiamata', inList: true },
     ],
   },
   {
