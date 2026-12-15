@@ -1270,6 +1270,10 @@ describe('call center: lead, agenda, dati di esempio', () => {
     await drain();
     const after = (await as('cc').get(`/records/Leads/${lead.body.id}`)).body.data;
     expect(after.lead_status).toBe('Appuntamento fissato');
+    // l'appuntamento compare una volta sola nel calendario: o come slot in agenda o come attività, mai entrambi
+    const slots = (await as('admin').get('/records/AgentSlots?pageSize=200')).body.items.filter((s: any) => s.data.call_id === ok.body.id);
+    const apps = (await as('admin').get(`/records/Activities?filter[lead_id]=${lead.body.id}&pageSize=50`)).body.items.filter((a: any) => a.data.activity_type === 'Appuntamento');
+    expect(slots.length + apps.length).toBe(1);
     expect((await as('cc').post('/records/Calls', { data: { lead_id: lead.body.id, outcome_id: await outcomeId('Blacklist') } })).status).toBe(201);
     await drain();
     expect((await as('cc').get(`/records/Leads/${lead.body.id}`)).body.data.do_not_call).toBe(true);

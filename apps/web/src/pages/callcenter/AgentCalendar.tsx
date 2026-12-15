@@ -159,6 +159,8 @@ export function AgentCalendar() {
       const end = a.data.end ? new Date(String(a.data.end)) : new Date(start.getTime() + 30 * 60000);
       const ag = agentOfUser.get(a.ownerId);
       if (ag && blocked.has(ag.id)) continue;
+      // appuntamenti già presenti come slot in agenda (attività create prima della correzione): non si mostrano due volte
+      if (ag && a.data.activity_type === 'Appuntamento' && slots.some((s) => s.data.agent_id === ag.id && s.data.slot_type === 'Appuntamento' && new Date(String(s.data.start)).getTime() === start.getTime())) continue;
       out.push({
         id: `a${a.id}`,
         title: a.label,
