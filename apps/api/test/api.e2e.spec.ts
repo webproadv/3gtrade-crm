@@ -1378,6 +1378,19 @@ describe('call center: lead, agenda, dati di esempio', () => {
     expect(overlap.body.errors.start).toContain('Slot occupato');
     expect(overlap.body.errors.exception_reason).toBeUndefined();
     expect((await book('2030-04-03T09:00:00Z', '2030-04-03T10:00:00Z')).status).toBe(201);
+    // un appuntamento inserito dal consulente nel CRM (attività) occupa la fascia come uno slot
+    const crmApp = await as('rep1').post('/records/Activities', {
+      data: { subject: 'Visita cliente', activity_type: 'Appuntamento', start: '2030-04-10T13:00:00Z', end: '2030-04-10T14:00:00Z' },
+    });
+    expect(crmApp.status).toBe(201);
+    const onCrm = await book('2030-04-10T13:30:00Z', '2030-04-10T14:30:00Z');
+    expect(onCrm.status).toBe(400);
+    expect(onCrm.body.errors.start).toContain('Slot occupato');
+    expect(onCrm.body.errors.start).toContain('impegno in agenda CRM dalle 15:00 alle 16:00');
+    expect((await book('2030-04-10T14:00:00Z', '2030-04-10T15:00:00Z')).status).toBe(201);
+    // annullato, non blocca più
+    await as('rep1').patch(`/records/Activities/${crmApp.body.id}`, { data: { status: 'Annullata' } });
+    expect((await book('2030-04-10T13:30:00Z', '2030-04-10T13:45:00Z')).status).toBe(201);
     // anche l'appuntamento preso in chiamata rispetta la disponibilità dell'agenda
     const ap = await outcomeId('Fissato appuntamento');
     const l2 = await as('cc').post('/records/Leads', { data: { first_name: 'Da', last_name: 'Chiamare' } });

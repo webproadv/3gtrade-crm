@@ -129,6 +129,32 @@ export async function bookingErrors(
     hard.start = `Slot occupato: ${agent.label} ha già ${what} dalle ${hhmm(clash.s)} alle ${hhmm(clash.e)}. Non è possibile inserire l’appuntamento in questa fascia.`;
   }
 
+  // impegni inseriti dal CRM (attività «Appuntamento» del consulente): occupano la fascia come uno slot personale
+  if (!clash && a.user_id) {
+    const act = (
+      await tx.query(
+        `SELECT r.data->>'start' AS s, coalesce(nullif(r.data->>'end', ''), (((r.data->>'start')::timestamptz) + interval '30 minutes')::text) AS e, r.label
+           FROM records r
+          WHERE r.module = 'Activities' AND r.deleted_at IS NULL AND r.owner_id::text = $1
+            AND r.data->>'activity_type' = 'Appuntamento' AND coalesce(r.data->>'status', 'Pianificata') = 'Pianificata'
+            AND (r.data->>'start')::timestamptz < $3::timestamptz
+            AND coalesce(nullif(r.data->>'end', '')::timestamptz, ((r.data->>'start')::timestamptz) + interval '30 minutes') > $2::timestamptz
+            AND (r.data->>'start')::timestamptz > $2::timestamptz - interval '1 day'
+            AND NOT EXISTS (SELECT 1 FROM records sl WHERE sl.module = 'AgentSlots' AND sl.deleted_at IS NULL AND sl.data->>'agent_id' = $4
+                              AND sl.data->>'slot_type' = 'Appuntamento' AND (sl.data->>'start')::timestamptz = (r.data->>'start')::timestamptz)
+          ORDER BY r.data->>'start' LIMIT 1`,
+        [String(a.user_id), start.toISOString(), end.toISOString(), q.agentId],
+      )
+    ).rows[0];
+    if (act) {
+      const hhmm = (iso: string) => {
+        const m = localParts(new Date(iso)).minutes;
+        return `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`;
+      };
+      hard.start = `Slot occupato: ${agent.label} ha già un impegno in agenda CRM dalle ${hhmm(act.s)} alle ${hhmm(act.e)}. Non è possibile inserire l’appuntamento in questa fascia.`;
+    }
+  }
+
   const max = Number(a.max_daily_appointments) || 0;
   if (max > 0) {
     const n = (
