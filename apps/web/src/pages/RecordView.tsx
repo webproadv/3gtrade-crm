@@ -37,6 +37,7 @@ function pdaFromOpportunity(rec: CrmRecord) {
   const today = new Date();
   const p: Record<string, string> = {
     opportunity_id: rec.id,
+    _owner: rec.ownerId, // stesso assegnatario dell'opportunità
     account_id: String(d.account_id),
     subject: `PDA - ${rec.label || d.name || ''}`.trim(),
     order_date: `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}-${String(today.getDate()).padStart(2, '0')}`,
