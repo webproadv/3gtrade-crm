@@ -1324,7 +1324,10 @@ describe('call center: lead, agenda, dati di esempio', () => {
     expect((await as('manager2').get(`/records/Leads/${lead.body.id}`)).status).toBe(403);
     expect((await as('manager').get(`/records/Leads/${lead.body.id}`)).status).toBe(200);
 
-    await mk('dir@acme.test', acme.roles.ceo);
+    const dirId = await mk('dir@acme.test', acme.roles.ceo);
+    // ogni utente attivo ha la sua agenda (compare in lavagna anche se non è un commerciale)
+    const agentsList = (await admin.get('/records/Agents?pageSize=200')).body.items as any[];
+    expect(agentsList.some((a) => a.data.user_id === dirId && a.data.active === true)).toBe(true);
     tokens.dir = await login('acme', 'dir@acme.test');
     expect((await as('dir').get(`/records/Leads/${lead.body.id}`)).status).toBe(200);
     expect((await as('dir').get('/records/Calls')).status).toBe(200);
