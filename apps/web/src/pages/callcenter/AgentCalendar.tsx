@@ -150,6 +150,7 @@ export function AgentCalendar() {
         city: String(s.data.city ?? ''),
         tip: String(s.data.notes ?? ''),
         kind: type + (type === 'Affiancamento' ? (s.data.pairing_open ? ' (aperto)' : ' (chiuso)') : ''),
+        href: `/m/AgentSlots/${s.id}`,
       });
     }
     for (const a of acts) {
