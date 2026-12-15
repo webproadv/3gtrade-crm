@@ -1,0 +1,106 @@
+/* =========================================================================
+   Leggibilità su desktop e uso da cellulare (schermi stretti).
+   Caricato dopo styles.css: sovrascrive solo ciò che serve.
+   ========================================================================= */
+
+/* ---------- Desktop: le tabelle larghe restano leggibili (scorrono, non si schiacciano) ---------- */
+.cc-scroll { overflow-x: auto; -webkit-overflow-scrolling: touch; }
+.cc-table { min-width: 1280px; }
+.cc-table th, .cc-table td { padding: 8px 10px; }
+.cc-table td { word-break: normal; overflow-wrap: anywhere; }
+.cc-filter-row td { min-width: 110px; }
+.cc-filter-row td:first-child { min-width: 150px; }
+select[multiple] { height: 124px; min-width: 210px; padding: 4px; }
+select[multiple] option { padding: 2px 6px; }
+.tnc-burger, .side-burger { display: none; }
+.side-head { display: block; }
+
+/* ---------- Cellulare ---------- */
+@media (max-width: 800px) {
+  body { font-size: 15px; }
+  /* campi comodi al dito; 16px evita lo zoom automatico di iOS */
+  input:not([type='checkbox']):not([type='radio']), select, textarea { font-size: 16px; min-height: 42px; }
+  select[multiple] { height: 140px; }
+  button, .tnc-drop a { min-height: 42px; }
+  input[type='checkbox'], input[type='radio'] { width: 20px; height: 20px; }
+  h1 { font-size: 20px; }
+  .content, .tnc-content { padding: 12px; }
+  .card { padding: 12px; }
+  .page-head { align-items: flex-start; }
+
+  /* ----- menu TNC: barra compatta con tasto ☰ ----- */
+  .tnc-top { flex-wrap: wrap; gap: 6px 10px; padding: 8px 12px; }
+  .tnc-logo { padding: 3px 8px; }
+  .tnc-logo img { height: 26px; }
+  .tnc-title { flex: 1; font-size: 17px; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+  .tnc-burger { display: inline-flex; align-items: center; justify-content: center; width: 44px; background: transparent; border: 1px solid rgba(255, 255, 255, 0.35); color: #fff; font-size: 20px; padding: 0; }
+  .tnc-nav { display: none; flex-basis: 100%; flex-direction: column; gap: 2px; order: 5; }
+  .tnc-top.nav-open .tnc-nav { display: flex; }
+  .tnc-menu > button { width: 100%; text-align: left; }
+  .tnc-drop { position: static; box-shadow: none; border: 0; border-radius: 6px; margin: 2px 0 6px 10px; min-width: 0; }
+  .tnc-drop a { display: flex; align-items: center; }
+  .tnc-right { display: none; flex-basis: 100%; order: 6; justify-content: space-between; padding-top: 6px; border-top: 1px solid rgba(255, 255, 255, 0.15); }
+  .tnc-top.nav-open .tnc-right { display: flex; }
+
+  /* ----- menu CRM: barra in alto con tasto ☰ ----- */
+  .sidebar { position: sticky; top: 0; z-index: 30; height: auto; padding: 8px 0; }
+  .side-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin: 0 12px; }
+  .side-head .brand { margin: 0; width: 150px; }
+  .side-burger { display: inline-flex; align-items: center; justify-content: center; width: 44px; background: transparent; border: 1px solid rgba(255, 255, 255, 0.35); color: #fff; font-size: 20px; padding: 0; }
+  .sidebar nav, .sidebar .user-box { display: none; }
+  .sidebar.open nav { display: flex; flex-direction: column; max-height: calc(100vh - 130px); overflow-y: auto; padding-top: 8px; }
+  .sidebar.open .user-box { display: block; }
+  .sidebar nav a { padding: 11px 20px; }
+
+  /* ----- tabelle → schede: un record per scheda, con l'etichetta sopra ogni valore ----- */
+  .table-wrap, .cc-scroll { overflow: visible; background: transparent; border: 0; }
+  table.mcards, table.mcards tbody, table.mcards tr, table.mcards td { display: block; width: 100% !important; min-width: 0 !important; }
+  table.mcards { border: 0; }
+  table.mcards thead { display: block; }
+  table.mcards thead tr:first-child { display: none; }
+  table.mcards thead tr:not(:first-child) { background: #eef1ee; }
+  table.mcards thead th, table.mcards thead td { display: block; border: 0; padding: 4px 0 !important; }
+  table.mcards thead td[data-label]::before { content: attr(data-label); display: block; font-size: 11px; font-weight: 600; text-transform: uppercase; color: var(--muted); }
+  table.mcards thead td:empty, table.mcards thead td:not(:has(input, select, button)) { display: none; }
+  table.mcards tr { margin: 0 0 10px; padding: 8px 12px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); }
+  table.mcards td { border: 0; padding: 4px 0 !important; text-align: left !important; white-space: normal !important; }
+  table.mcards td[data-label]::before { content: attr(data-label); display: block; font-size: 11px; font-weight: 600; letter-spacing: 0.03em; text-transform: uppercase; color: var(--muted); }
+  table.mcards td:empty { display: none; }
+  table.mcards .cc-actions, table.mcards .cc-filter-actions { display: flex; gap: 8px; flex-wrap: wrap; justify-content: flex-start; }
+  table.mcards tr.cc-late, table.mcards tr.cc-late > td { background: #fecaca; }
+  table.mcards tr.cc-late > td { background: transparent; }
+  table.mcards input:not([type='checkbox']), table.mcards select, table.mcards textarea { width: 100%; min-width: 0; }
+  table.mcards tr.clickable:active { background: var(--accent-soft); }
+  /* tabelle larghe che restano tabelle (matrici, righe di documento): scorrono di lato */
+  table.table:not(.mcards), .rp-matrix, .ar-mx, .lines { display: block; max-width: 100%; overflow-x: auto; -webkit-overflow-scrolling: touch; }
+  .ar-form { min-width: 0; max-width: 100%; overflow-x: auto; }
+  .tc-views, .tc-btns { flex-wrap: wrap; }
+  .tc-views button { flex: 1 1 auto; }
+  table.mcards td[colspan] { padding: 8px 0 !important; }
+
+  /* ----- moduli di inserimento ----- */
+  .form-grid, .cc-call-grid, .report-columns, .admin-split { grid-template-columns: 1fr !important; }
+  .cc-stats { grid-template-columns: 1fr 1fr; gap: 8px; }
+  .cc-stats div { flex-direction: column; gap: 2px; font-size: 12px; }
+  .cc-form, .cc-form tbody, .cc-form tfoot, .cc-form thead, .cc-form tr, .cc-form th, .cc-form td { display: block; width: 100% !important; }
+  .cc-form tbody th { background: transparent; border-bottom: 0; padding: 10px 10px 2px; font-size: 13px; }
+  .cc-form td { padding: 2px 10px 10px; }
+  .cc-form tfoot td { padding: 12px 10px; }
+  .cc-script { margin-top: 12px; }
+
+  /* ----- barre di strumenti, filtri e viste ----- */
+  .cc-filters, .filter-row, .toolbar, .ag-toolbar, .rp-filters { flex-wrap: wrap; }
+  .cc-filters label, .filter-row select, .filter-row input { flex: 1 1 140px; min-width: 0; }
+  .cc-box-head { flex-wrap: wrap; gap: 4px 12px; }
+  .actions { width: 100%; }
+  .actions > * { flex: 1 1 auto; }
+  .tc-new, .tc-bar, .tc-search { grid-template-columns: 1fr !important; }
+  .tc-lf { display: block; }
+  .tc-reg-top, .tc-reg-3, .rp-tiles, .rp-charts { grid-template-columns: 1fr !important; }
+  .bar-row { grid-template-columns: 90px 1fr 70px; }
+  .segmented { flex-wrap: wrap; }
+
+  /* calendario agenti: griglia che scorre di lato invece di sforare la pagina */
+  .tc-cal, .ag-cal, .tc-grid { overflow-x: auto; }
+  img, svg, canvas { max-width: 100%; }
+}
