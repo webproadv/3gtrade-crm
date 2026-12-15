@@ -1,3 +1,4 @@
+import { ResponsiveTables } from './ResponsiveTables';
 import { useEffect, useRef, useState } from 'react';
 import { Link, NavLink, Outlet, useLocation } from 'react-router-dom';
 import { useSession } from '../session';
@@ -42,8 +43,12 @@ function TncShell() {
   const { pathname } = useLocation();
   const has = (n: string) => modules.some((m) => m.name === n);
   const [open, setOpen] = useState<string | null>(null);
+  const [navOpen, setNavOpen] = useState(false);
   const bar = useRef<HTMLDivElement>(null);
-  useEffect(() => setOpen(null), [pathname]);
+  useEffect(() => {
+    setOpen(null);
+    setNavOpen(false);
+  }, [pathname]);
   useEffect(() => {
     const close = (e: MouseEvent) => {
       if (bar.current && !bar.current.contains(e.target as Node)) setOpen(null);
@@ -92,9 +97,12 @@ function TncShell() {
 
   return (
     <div className="tnc-shell">
-      <header className="tnc-top" ref={bar}>
+      <header className={`tnc-top${navOpen ? ' nav-open' : ''}`} ref={bar}>
         <Logo className="tnc-logo" />
         <span className="tnc-title">TNC · Call center</span>
+        <button type="button" className="tnc-burger" aria-label="Menu" aria-expanded={navOpen} onClick={() => setNavOpen(!navOpen)}>
+          {navOpen ? '✕' : '☰'}
+        </button>
         <nav className="tnc-nav" aria-label="Menu TNC">
           {menus.map((m) => (
             <div key={m.id} className={`tnc-menu${open === m.id ? ' open' : ''}${m.items.some(isActive) ? ' current' : ''}`}>
@@ -125,6 +133,7 @@ function TncShell() {
       <main className="tnc-content">
         <Outlet />
       </main>
+      <ResponsiveTables />
     </div>
   );
 }
@@ -133,6 +142,8 @@ export function Layout() {
   const { me, modules } = useSession();
   const { pathname } = useLocation();
   const has = (n: string) => modules.some((m) => m.name === n);
+  const [sideOpen, setSideOpen] = useState(false);
+  useEffect(() => setSideOpen(false), [pathname]);
 
   const inTnc =
     has('Calls') &&
@@ -141,8 +152,13 @@ export function Layout() {
 
   return (
     <div className="shell">
-      <aside className="sidebar">
-        <Logo className="brand" />
+      <aside className={`sidebar${sideOpen ? ' open' : ''}`}>
+        <div className="side-head">
+          <Logo className="brand" />
+          <button type="button" className="side-burger" aria-label="Menu" aria-expanded={sideOpen} onClick={() => setSideOpen(!sideOpen)}>
+            {sideOpen ? '✕' : '☰'}
+          </button>
+        </div>
         <nav>
           <NavLink to="/" end>
             Panoramica
@@ -177,6 +193,7 @@ export function Layout() {
       <main className="content">
         <Outlet />
       </main>
+      <ResponsiveTables />
     </div>
   );
 }
