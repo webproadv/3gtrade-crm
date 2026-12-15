@@ -33,9 +33,9 @@ export function RecordForm() {
     } else {
       // precompilazione da query string, es. ?account_id=... dalle liste correlate
       const initial: Record<string, unknown> = {};
-      for (const [k, v] of sp.entries()) initial[k] = v;
+      for (const [k, v] of sp.entries()) if (k !== '_owner') initial[k] = v;
       setData(initial);
-      setOwnerId(me?.id ?? '');
+      setOwnerId(sp.get('_owner') || me?.id || '');
       const relIds = Object.values(initial).filter((v): v is string => typeof v === 'string');
       Promise.all(
         (mod?.fields ?? [])
