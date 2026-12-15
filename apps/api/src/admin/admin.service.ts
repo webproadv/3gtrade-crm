@@ -4,7 +4,7 @@ import { Tx } from '../db/database.service';
 import { FIELD_TYPES, FieldOptions, FieldType, customFieldName } from '../metadata/field-types';
 import { MetadataService } from '../metadata/metadata.service';
 import { SecurityContext } from '../security/security-context';
-import { insertModule } from '../tenants/provisioning';
+import { insertModule, syncUserAgents } from '../tenants/provisioning';
 
 export function assertAdmin(sec: SecurityContext) {
   if (!sec.isAdmin) throw new ForbiddenException('Riservato agli amministratori');
@@ -48,6 +48,7 @@ export class AdminService {
        VALUES ($1, lower($2), $3, $4, $5, $6, $7, $8) RETURNING id`,
       [sec.tenantId, b.email, await hashPassword(b.password), b.firstName, b.lastName, b.roleId, !!b.isAdmin, b.managerId || null],
     );
+    await syncUserAgents(tx, sec.tenantId);
     return this.getUser(tx, r.rows[0].id);
   }
 

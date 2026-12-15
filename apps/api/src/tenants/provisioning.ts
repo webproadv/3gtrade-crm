@@ -198,6 +198,27 @@ async function insertDefaultWorkflows(tx: Tx, tenantId: string, ownerId: string)
 }
 
 /**
+ * Ogni utente attivo ha la sua agenda: crea il record Agente per chi non ce l'ha
+ * (centralino, direzione, responsabili…), così compare in lavagna e agende.
+ * Chi ha già un record (anche eliminato) non viene toccato.
+ */
+export async function syncUserAgents(tx: Tx, tenantId: string): Promise<number> {
+  const r = await tx.query(
+    `INSERT INTO records (tenant_id, module, label, owner_id, data, created_by)
+     SELECT u.tenant_id, 'Agents', trim(u.first_name || ' ' || u.last_name), u.id,
+            jsonb_build_object('name', trim(u.first_name || ' ' || u.last_name), 'user_id', u.id::text, 'active', true,
+                               'work_start', '09:00', 'work_end', '18:00', 'max_daily_appointments', 0),
+            u.id
+       FROM users u
+      WHERE u.tenant_id = $1 AND u.active
+        AND EXISTS (SELECT 1 FROM modules WHERE name = 'Agents')
+        AND NOT EXISTS (SELECT 1 FROM records a WHERE a.module = 'Agents' AND a.data->>'user_id' = u.id::text)`,
+    [tenantId],
+  );
+  return r.rowCount ?? 0;
+}
+
+/**
  * Allinea i tenant esistenti ai moduli standard del codice: aggiunge i moduli
  * e i campi standard mancanti senza toccare quelli già presenti o personalizzati.
  * Un modulo nuovo eredita i permessi dei profili da `inheritPermissionsFrom`.
@@ -279,6 +300,7 @@ export async function ensureStandardModules(pool: Pool): Promise<string[]> {
       const relaxed = await tx.query(`UPDATE fields SET required = false WHERE module = 'Calls' AND name = 'contact_id' AND required`);
       if (relaxed.rowCount) added.push(`${t.slug}: Calls.contact_id non più obbligatorio`);
       if (await ensureCentralino(tx, t.id)) added.push(`${t.slug}: profilo e ruolo Centralino`);
+      await syncUserAgents(tx, t.id);
       if (!t.permissions_v2_at) {
         await applyPermissionModel(tx, t.id);
         added.push(`${t.slug}: permessi Centralino, Direzione e Vendite`);
