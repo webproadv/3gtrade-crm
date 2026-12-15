@@ -365,7 +365,8 @@ export function AgentCalendar() {
 /** Inserimento rapido di un appuntamento, come la riga "Inserisci nuovo appuntamento" di TNC. */
 function QuickForm({ agents, settings, defaultAgent, onSaved }: { agents: CrmRecord[]; settings: CrmRecord | null; defaultAgent: string; onSaved: () => Promise<void> | void }) {
   const now = new Date();
-  const [f, setF] = useState({ date: dayKey(now), from: '09:00', to: '10:00', agent: defaultAgent, subject: '' });
+  const [f, setF] = useState({ date: dayKey(now), from: '09:00', to: '10:00', agent: defaultAgent, subject: '', reason: '' });
+  const [excOpen, setExcOpen] = useState(false);
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [error, setError] = useState('');
   const [ok, setOk] = useState('');
@@ -391,10 +392,11 @@ function QuickForm({ agents, settings, defaultAgent, onSaved }: { agents: CrmRec
     try {
       await api('/records/AgentSlots', {
         method: 'POST',
-        body: { data: { subject: f.subject || 'Appuntamento', agent_id: f.agent, slot_type: 'Appuntamento', start: start.toISOString(), end: end.toISOString() } },
+        body: { data: { subject: f.subject || 'Appuntamento', agent_id: f.agent, slot_type: 'Appuntamento', start: start.toISOString(), end: end.toISOString(), ...(f.reason.trim() ? { exception_reason: f.reason.trim() } : {}) } },
       });
-      setOk('Appuntamento inserito');
-      setF((p) => ({ ...p, subject: '' }));
+      setOk(f.reason.trim() ? 'Appuntamento inserito (eccezione registrata)' : 'Appuntamento inserito');
+      setExcOpen(false);
+      setF((p) => ({ ...p, subject: '', reason: '' }));
       await onSaved();
     } catch (e: any) {
       setErrors(e.errors ?? {});
@@ -417,6 +419,20 @@ function QuickForm({ agents, settings, defaultAgent, onSaved }: { agents: CrmRec
       <label className="tc-desc">Descrizione<input value={f.subject} onChange={set('subject')} placeholder="Descrizione dell'appuntamento.." /></label>
       <div className="tc-act"><span>Azioni</span><button className="primary" type="button" onClick={save}>Inserisci</button></div>
       {error && <div className="error tc-msg">{error}</div>}
+      {errors.exception_reason && (
+        <div className="cc-exc tc-msg">
+          {!excOpen ? (
+            <button type="button" onClick={() => setExcOpen(true)}>Gestisci eccezioni</button>
+          ) : (
+            <>
+              <strong>Gestisci eccezioni</strong>
+              <p className="small">{errors.exception_reason}. L’eccezione viene registrata nell’appuntamento.</p>
+              <input placeholder="Motivazione (obbligatoria)" value={f.reason} onChange={set('reason')} />
+              <button type="button" className="primary" disabled={f.reason.trim().length < 3} onClick={save}>Forza e inserisci</button>
+            </>
+          )}
+        </div>
+      )}
       {ok && <div className="tc-msg tc-ok">{ok}</div>}
     </div>
   );
