@@ -105,7 +105,7 @@ export async function bookingErrors(
 
   const clash = (
     await tx.query(
-      `SELECT data->>'slot_type' AS t FROM records
+      `SELECT data->>'slot_type' AS t, data->>'start' AS s, data->>'end' AS e FROM records
         WHERE module = 'AgentSlots' AND deleted_at IS NULL AND data->>'agent_id' = $1 AND id <> coalesce($4::uuid, '00000000-0000-0000-0000-000000000000')
           AND data->>'slot_type' IN ('Appuntamento', 'Trasferta', 'Personale')
           AND (data->>'start')::timestamptz < $3::timestamptz AND (data->>'end')::timestamptz > $2::timestamptz
@@ -113,7 +113,14 @@ export async function bookingErrors(
       [q.agentId, start.toISOString(), end.toISOString(), q.ignoreSlotId ?? null],
     )
   ).rows[0];
-  if (clash) errors.start = clash.t === 'Personale' ? 'slot personale del consulente: non prenotabile' : `l’agente ha già un impegno (${String(clash.t).toLowerCase()}) in questa fascia`;
+  if (clash) {
+    const hhmm = (iso: string) => {
+      const m = localParts(new Date(iso)).minutes;
+      return `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`;
+    };
+    const what = clash.t === 'Personale' ? 'un impegno personale' : clash.t === 'Trasferta' ? 'una trasferta' : 'un appuntamento';
+    errors.start = `Slot occupato: ${agent.label} ha già ${what} dalle ${hhmm(clash.s)} alle ${hhmm(clash.e)}. Non è possibile inserire l’appuntamento in questa fascia.`;
+  }
 
   const max = Number(a.max_daily_appointments) || 0;
   if (max > 0) {

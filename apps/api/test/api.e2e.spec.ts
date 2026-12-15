@@ -1348,7 +1348,7 @@ describe('call center: lead, agenda, dati di esempio', () => {
     expect((await personal('2030-04-03T09:00:00Z', '2030-04-03T10:00:00Z', 'Appuntamento')).status).toBe(400);
     const clash = await book('2030-04-02T09:30:00Z', '2030-04-02T10:30:00Z');
     expect(clash.status).toBe(400);
-    expect(JSON.stringify(clash.body)).toContain('slot personale');
+    expect(clash.body.errors.start).toBe('Slot occupato: Consulente Uno ha già un impegno personale dalle 11:00 alle 13:00. Non è possibile inserire l’appuntamento in questa fascia.');
     expect((await book('2030-04-02T12:00:00Z', '2030-04-02T13:00:00Z')).status).toBe(201);
     // fuori orario (20:00 ora italiana), domenica nascosta, fuori regione
     expect((await book('2030-04-03T18:00:00Z', '2030-04-03T19:00:00Z')).status).toBe(400);

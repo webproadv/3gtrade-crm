@@ -624,7 +624,11 @@ export function CallPage({ kind = 'Contacts' }: { kind?: 'Contacts' | 'Leads' })
       setHistory(k.filter((x) => (kind === 'Leads' ? x.data.lead_id : x.data.contact_id) === id));
       setTemplates((await loadAll('MessageTemplates').catch(() => [])).filter((t) => t.data.active !== false));
       setSettings(s.items[0] ?? null);
-      setUsers(await api<{ id: string; name: string }[]>('/users').catch(() => []));
+      // si può fissare un appuntamento solo a un agente attivo (utente collegato a un record Agenti)
+      const all = await api<{ id: string; name: string }[]>('/users').catch(() => []);
+      const agents = await loadAll('Agents').catch(() => [] as CrmRecord[]);
+      const ids = new Set(agents.filter((a) => a.data.active !== false).map((a) => String(a.data.user_id ?? '')));
+      setUsers(agents.length ? all.filter((u) => ids.has(u.id)) : all);
     })().catch((e) => setError(e instanceof Error ? e.message : 'Errore di caricamento'));
   }, [id, module, kind]);
 
