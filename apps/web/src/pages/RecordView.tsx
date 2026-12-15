@@ -28,6 +28,26 @@ interface HistoryItem {
 
 const ACTIONS = { create: 'ha creato il record', update: 'ha modificato', delete: 'ha eliminato il record' };
 
+/** Origine dell'opportunità → provenienza della PDA. */
+const PDA_SOURCE: Record<string, string> = { 'Sito web': 'Sito web', Passaparola: 'Referenza', Fiera: 'Fiera', Telefonata: 'Call center', Altro: 'Altro' };
+
+/** Dati già noti dell'opportunità per precompilare la nuova PDA (oggetto, data odierna, cliente, contatto, provenienza, note). */
+function pdaFromOpportunity(rec: CrmRecord) {
+  const d = rec.data;
+  const today = new Date();
+  const p: Record<string, string> = {
+    opportunity_id: rec.id,
+    account_id: String(d.account_id),
+    subject: `PDA - ${rec.label || d.name || ''}`.trim(),
+    order_date: `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}-${String(today.getDate()).padStart(2, '0')}`,
+  };
+  if (typeof d.contact_id === 'string' && d.contact_id) p.contact_id = d.contact_id;
+  const src = PDA_SOURCE[String(d.lead_source ?? '')];
+  if (src) p.source = src;
+  if (typeof d.description === 'string' && d.description.trim()) p.agent_notes = d.description.trim();
+  return new URLSearchParams(p).toString();
+}
+
 export function RecordView() {
   const { module: name = '', id = '' } = useParams();
   const { module } = useSession();
@@ -94,6 +114,11 @@ export function RecordView() {
               }}
             >
               Segna come completata
+            </button>
+          )}
+          {name === 'Opportunities' && module('SalesOrders')?.permissions?.create && typeof rec.data.account_id === 'string' && (
+            <button className="primary" onClick={() => nav(`/m/SalesOrders/new?${pdaFromOpportunity(rec)}`)}>
+              Crea PDA
             </button>
           )}
           {name === 'Leads' && rec.permissions?.edit && !rec.data.converted_at && !converting && (
