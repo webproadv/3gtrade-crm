@@ -218,29 +218,8 @@ export class WorkflowEngine {
           break;
         }
         case 'send_email': {
-          const toCustomer = isCustomerRecipient(action.to);
-          const to = String((await this.recipient(tx, ctx, action.to)) ?? '').trim();
-          const subject = await ctx.render(action.subject);
-          const body = await ctx.render(action.body);
-          // regola: al cliente non parte mai nulla in automatico, l'email resta una bozza da inviare a mano
-          const status = toCustomer ? 'draft' : to ? 'queued' : 'failed';
-          await tx.query(
-            `INSERT INTO record_emails (tenant_id, record_id, workflow_id, to_address, subject, body, to_customer, status, error, created_by)
-             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)`,
-            [
-              sec.tenantId,
-              rec.id,
-              wf.id,
-              to,
-              subject,
-              body,
-              toCustomer,
-              status,
-              status === 'failed' ? 'destinatario senza indirizzo email' : null,
-              sec.userId,
-            ],
-          );
-          done.push(toCustomer ? 'email al cliente preparata (da inviare)' : 'email interna in coda');
+          // l'invio email dal CRM è stato rimosso: le azioni vecchie vengono ignorate
+          done.push('invio email non disponibile (ignorato)');
           break;
         }
       }
@@ -346,29 +325,6 @@ export class WorkflowEngine {
       if ((await this.runSafely(tx, wf, r.id, wf.created_by, anchor)).ran) n++;
     }
     return n;
-  }
-
-  /** Invia le email interne in coda (quelle per i clienti partono solo con il pulsante Invia). */
-  async sendQueued(): Promise<number> {
-    if (!this.mailer.configured) return 0;
-    return this.db.transaction(async (tx) => {
-      await tx.query(`SELECT set_config('app.worker', 'on', true)`);
-      const rows = (
-        await tx.query(
-          `SELECT id, to_address, subject, body FROM record_emails
-            WHERE status = 'queued' AND NOT to_customer ORDER BY created_at LIMIT 50 FOR UPDATE SKIP LOCKED`,
-        )
-      ).rows;
-      for (const e of rows) {
-        try {
-          await this.mailer.send(e.to_address, e.subject, e.body);
-          await tx.query(`UPDATE record_emails SET status = 'sent', sent_at = now(), error = NULL WHERE id = $1`, [e.id]);
-        } catch (err) {
-          await tx.query(`UPDATE record_emails SET status = 'failed', error = $2 WHERE id = $1`, [e.id, errorText(err)]);
-        }
-      }
-      return rows.length;
-    });
   }
 }
 

@@ -36,9 +36,6 @@ export class WorkflowScheduler implements OnApplicationBootstrap, OnApplicationS
   onApplicationBootstrap() {
     if (!this.config.workerEnabled) return;
     this.timers.push(setInterval(() => void this.scheduled(), this.config.workflowIntervalMs));
-    this.timers.push(
-      setInterval(() => void this.engine.sendQueued().catch((e) => this.logger.warn(e.message)), 60_000),
-    );
   }
 
   onApplicationShutdown() {

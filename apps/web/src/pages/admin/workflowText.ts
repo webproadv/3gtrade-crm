@@ -12,7 +12,6 @@ export const TRIGGER_LABELS: Record<WorkflowTrigger['type'], string> = {
 export const ACTION_LABELS: Record<WorkflowAction['type'], string> = {
   update_field: 'Aggiorna un campo',
   create_activity: "Crea un'attività",
-  send_email: "Prepara un'email",
 };
 
 export function newTrigger(type: WorkflowTrigger['type'], mod: Module | undefined): WorkflowTrigger {
@@ -35,8 +34,6 @@ export function newAction(type: WorkflowAction['type'], mod: Module | undefined)
       return { type, field: editableFields(mod)[0]?.name ?? '', value: '' };
     case 'create_activity':
       return { type, subject: '', activityType: 'Compito', dueDays: 0, assignTo: 'owner', description: '' };
-    case 'send_email':
-      return { type, to: 'owner', subject: '', body: '' };
   }
 }
 

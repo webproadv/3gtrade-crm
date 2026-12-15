@@ -191,8 +191,7 @@ export type WorkflowAction =
       dueDays: number;
       assignTo: string;
       description: string;
-    }
-  | { type: 'send_email'; to: string; subject: string; body: string };
+    };
 
 export interface Workflow {
   id: string;
@@ -216,18 +215,4 @@ export interface WorkflowRun {
   status: 'ok' | 'error';
   message: string;
   createdAt: string;
-}
-
-export interface RecordEmail {
-  id: string;
-  to: string;
-  subject: string;
-  body: string;
-  toCustomer: boolean;
-  status: 'draft' | 'queued' | 'sent' | 'failed';
-  error: string | null;
-  workflowName: string | null;
-  createdAt: string;
-  sentAt: string | null;
-  sentByName: string | null;
 }
