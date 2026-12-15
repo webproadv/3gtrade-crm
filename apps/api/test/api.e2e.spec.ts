@@ -1278,6 +1278,11 @@ describe('call center: lead, agenda, dati di esempio', () => {
     const slots = (await as('admin').get('/records/AgentSlots?pageSize=200')).body.items.filter((s: any) => s.data.call_id === ok.body.id);
     const apps = (await as('admin').get(`/records/Activities?filter[lead_id]=${lead.body.id}&pageSize=50`)).body.items.filter((a: any) => a.data.activity_type === 'Appuntamento');
     expect(slots.length + apps.length).toBe(1);
+    // e compare nel calendario del CRM (dell'agente e del centralino)
+    const calUrl = '/calendar?from=2030-01-25T00:00:00Z&to=2030-02-10T00:00:00Z';
+    const inCal = (r: any) => r.body.items.filter((i: any) => i.data.activity_type === 'Appuntamento' && i.data.start.startsWith('2030-02-01'));
+    expect(inCal(await as('admin').get(calUrl)).length).toBe(1);
+    expect(inCal(await as('cc').get(calUrl)).length).toBe(1);
     expect((await as('cc').post('/records/Calls', { data: { lead_id: lead.body.id, outcome_id: await outcomeId('Blacklist') } })).status).toBe(201);
     await drain();
     expect((await as('cc').get(`/records/Leads/${lead.body.id}`)).body.data.do_not_call).toBe(true);
