@@ -629,3 +629,8 @@ label.inline { display: flex; align-items: center; gap: 8px; }
 .ar-t.in { background: #cfe8d6; }
 .ar-t.on { background: #1f7a43; color: #fff; font-weight: 700; }
 .ar-chk { display: inline-flex !important; flex-direction: row !important; align-items: center; gap: 4px; margin-right: 14px; }
+
+/* gestisci eccezioni (forzatura dei blocchi da parte del centralino) */
+.cc-exc { background: #fff8e1; border: 1px solid #f0c36d; border-radius: 6px; padding: 10px 12px; display: flex; flex-direction: column; gap: 6px; align-items: flex-start; }
+.cc-exc textarea, .cc-exc input { width: 100%; }
+.cc-exc p { margin: 0; }

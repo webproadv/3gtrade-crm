@@ -282,7 +282,7 @@ export class RecordsService {
     Object.assign(data, beforeSave(module, data, null));
     this.checkRules(module, data);
     await this.checkReferences(tx, fields, data);
-    if (module === 'Calls') await checkCall(tx, data);
+    if (module === 'Calls') await checkCall(tx, data, sec.isAdmin || !!sec.modules.Calls?.viewAll);
     if (module === 'AgentSlots') await checkAgentSlot(tx, data, { userId: sec.userId, privileged: sec.isAdmin || !!sec.modules.AgentSlots?.viewAll });
     let ownerId = body.ownerId ? await this.checkOwner(tx, body.ownerId) : sec.userId;
     if (module === 'AgentSlots' && !body.ownerId) {
@@ -446,7 +446,7 @@ export class RecordsService {
     this.checkRules(module, next);
     if (module === 'AgentSlots') {
       this.assertSlotEditable(sec, row.data.slot_type);
-      if (['start', 'end', 'agent_id', 'slot_type', 'lead_id'].some((k) => k in changes)) await checkAgentSlot(tx, next, this.slotActor(sec), id);
+      if (['start', 'end', 'agent_id', 'slot_type', 'lead_id'].some((k) => k in changes)) await checkAgentSlot(tx, { ...next, exception_reason: body.data?.exception_reason }, this.slotActor(sec), id);
     }
     if (module === 'Calls' && ['outcome_id', 'agent_id', 'appointment_at', 'callback_at', 'lead_id', 'contact_id'].some((k) => k in changes)) {
       throw new FieldValidationError({ outcome_id: 'esito, data e agente di una chiamata registrata non si modificano: registra una nuova chiamata o sposta lo slot in agenda' });

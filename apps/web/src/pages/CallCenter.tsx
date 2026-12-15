@@ -624,11 +624,12 @@ export function CallPage({ kind = 'Contacts' }: { kind?: 'Contacts' | 'Leads' })
       setHistory(k.filter((x) => (kind === 'Leads' ? x.data.lead_id : x.data.contact_id) === id));
       setTemplates((await loadAll('MessageTemplates').catch(() => [])).filter((t) => t.data.active !== false));
       setSettings(s.items[0] ?? null);
-      // si può fissare un appuntamento solo a un agente attivo (utente collegato a un record Agenti)
+      // il menu mostra tutti gli utenti (come in TNC); gli agenti non attivi sono indicati. I blocchi li segnala il sistema
+      // e il centralino può forzarli con "Gestisci eccezioni"
       const all = await api<{ id: string; name: string }[]>('/users').catch(() => []);
       const agents = await loadAll('Agents').catch(() => [] as CrmRecord[]);
-      const ids = new Set(agents.filter((a) => a.data.active !== false).map((a) => String(a.data.user_id ?? '')));
-      setUsers(agents.length ? all.filter((u) => ids.has(u.id)) : all);
+      const inactive = new Set(agents.filter((a) => a.data.active === false).map((a) => String(a.data.user_id ?? '')));
+      setUsers(all.map((u) => (inactive.has(u.id) ? { ...u, name: `${u.name} (non attivo)` } : u)));
     })().catch((e) => setError(e instanceof Error ? e.message : 'Errore di caricamento'));
   }, [id, module, kind]);
 
@@ -658,6 +659,7 @@ export function CallPage({ kind = 'Contacts' }: { kind?: 'Contacts' | 'Leads' })
       product: f.product || undefined,
       call_agent_first: f.call_agent_first === 'Si' ? true : undefined,
       backoffice_notes: f.backoffice_notes || undefined,
+      exception_reason: f.exception_reason?.trim() || undefined,
       notes: f.notes || undefined,
     };
     for (const k of Object.keys(data)) if (data[k] === undefined) delete data[k];
@@ -758,6 +760,28 @@ export function CallPage({ kind = 'Contacts' }: { kind?: 'Contacts' | 'Leads' })
             {(effect === 'Appuntamento' || effect === 'Richiamare') &&
               row('Note backoffice', <input value={f.backoffice_notes ?? ''} onChange={set('backoffice_notes')} />)}
             {row('Note chiamata', <textarea rows={4} value={f.notes ?? ''} onChange={set('notes')} />)}
+            {errors.exception_reason && (
+              <tr>
+                <td colSpan={2}>
+                  <div className="cc-exc">
+                    {!f.exc_open ? (
+                      <button type="button" onClick={() => setF((p) => ({ ...p, exc_open: '1' }))}>
+                        Gestisci eccezioni
+                      </button>
+                    ) : (
+                      <>
+                        <strong>Gestisci eccezioni</strong>
+                        <p className="small">{errors.exception_reason}. L’eccezione viene registrata nella chiamata.</p>
+                        <textarea rows={2} placeholder="Motivazione (obbligatoria)" value={f.exception_reason ?? ''} onChange={set('exception_reason')} />
+                        <button type="button" className="primary" disabled={(f.exception_reason ?? '').trim().length < 3} onClick={submit}>
+                          Forza e inserisci
+                        </button>
+                      </>
+                    )}
+                  </div>
+                </td>
+              </tr>
+            )}
           </tbody>
           <tfoot>
             <tr>

@@ -8,7 +8,7 @@ import { FieldValidationError } from '../metadata/field-types';
  * - "Ha risposto, da richiamare": serve la data del richiamo;
  * - "Non idoneo": serve la motivazione.
  */
-export async function checkCall(tx: Tx, data: Record<string, unknown>) {
+export async function checkCall(tx: Tx, data: Record<string, unknown>, canForce = false) {
   const errors: Record<string, string> = {};
   if (!data.contact_id && !data.lead_id) errors.contact_id = 'indica il contatto o il lead chiamato';
   if (data.contact_id) {
@@ -38,9 +38,10 @@ export async function checkCall(tx: Tx, data: Record<string, unknown>) {
       if (ag) {
         await lockAgent(tx, ag.id);
         const start = new Date(String(data.appointment_at));
-        const e = await bookingErrors(tx, { agentId: ag.id, start: start.toISOString(), end: new Date(start.getTime() + 3600000).toISOString(), leadId: data.lead_id });
+        const e = await bookingErrors(tx, { agentId: ag.id, start: start.toISOString(), end: new Date(start.getTime() + 3600000).toISOString(), leadId: data.lead_id }, { canForce, reason: data.exception_reason });
         const msg = e.start ?? e.end ?? e.agent_id;
         if (msg) errors.appointment_at = msg;
+        if (e.exception_reason) errors.exception_reason = e.exception_reason;
       }
     }
   }
@@ -78,12 +79,17 @@ const toMinutes = (hhmm: unknown, fallback: number) => {
 export async function bookingErrors(
   tx: Tx,
   q: { agentId: string; start: string; end: string; leadId?: unknown; ignoreSlotId?: string },
+  opts: { canForce?: boolean; reason?: unknown } = {},
 ): Promise<Record<string, string>> {
-  const errors: Record<string, string> = {};
+  // blocchi "duri" (sovrapposizioni, data nel passato) e "superabili" (orari, limiti, zona...): questi ultimi
+  // il centralino può forzarli indicando una motivazione ("gestisci eccezioni")
+  const hard: Record<string, string> = {};
+  const soft: Record<string, string> = {};
+  const errors = soft;
   const agent = (
     await tx.query(`SELECT label, data FROM records WHERE id = $1 AND module = 'Agents' AND deleted_at IS NULL`, [q.agentId])
   ).rows[0];
-  if (!agent) return errors;
+  if (!agent) return {};
   const a = agent.data as Record<string, any>;
   const s = (await tx.query(`SELECT data FROM records WHERE module = 'CallSettings' AND deleted_at IS NULL LIMIT 1`)).rows[0]?.data ?? {};
   const start = new Date(q.start);
@@ -101,7 +107,8 @@ export async function bookingErrors(
   const minMin = Number(s.agenda_min_slot_minutes) || 0;
   if ((end.getTime() - start.getTime()) / 60000 < minMin) errors.end = `durata minima ${minMin} minuti`;
   const fromDays = Number(s.agenda_book_from_days) || 0;
-  if (start.getTime() < Date.now() + fromDays * 86400000) errors.start = fromDays ? `prenotabile da ${fromDays} giorni da oggi` : 'data nel passato';
+  if (start.getTime() < Date.now()) hard.start = 'data nel passato';
+  else if (start.getTime() < Date.now() + fromDays * 86400000) errors.start = `prenotabile da ${fromDays} giorni da oggi`;
 
   const clash = (
     await tx.query(
@@ -119,7 +126,7 @@ export async function bookingErrors(
       return `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`;
     };
     const what = clash.t === 'Personale' ? 'un impegno personale' : clash.t === 'Trasferta' ? 'una trasferta' : 'un appuntamento';
-    errors.start = `Slot occupato: ${agent.label} ha già ${what} dalle ${hhmm(clash.s)} alle ${hhmm(clash.e)}. Non è possibile inserire l’appuntamento in questa fascia.`;
+    hard.start = `Slot occupato: ${agent.label} ha già ${what} dalle ${hhmm(clash.s)} alle ${hhmm(clash.e)}. Non è possibile inserire l’appuntamento in questa fascia.`;
   }
 
   const max = Number(a.max_daily_appointments) || 0;
@@ -140,7 +147,14 @@ export async function bookingErrors(
     const region = lead?.data?.lead_region;
     if (region && !regions.includes(region)) errors.agent_id = `${agent.label} non opera in ${region} (regioni: ${regions.join(', ')})`;
   }
-  return errors;
+  const reason = String(opts.reason ?? '').trim();
+  if (reason && !opts.canForce) return { ...soft, ...hard, exception_reason: 'solo il centralino può forzare i blocchi' };
+  const remaining = reason.length >= 3 ? {} : soft;
+  const out: Record<string, string> = { ...remaining, ...hard };
+  if (Object.keys(out).length && !Object.keys(hard).length && opts.canForce) {
+    out.exception_reason = 'Il sistema blocca questo appuntamento: puoi forzarlo con “Gestisci eccezioni” indicando una motivazione';
+  }
+  return out;
 }
 
 /**
@@ -164,7 +178,7 @@ export async function checkAgentSlot(
   }
   if (!Object.keys(errors).length && data.slot_type === 'Appuntamento' && data.start && data.end) {
     await lockAgent(tx, String(data.agent_id));
-    errors = await bookingErrors(tx, { agentId: String(data.agent_id), start: String(data.start), end: String(data.end), leadId: data.lead_id, ignoreSlotId });
+    errors = await bookingErrors(tx, { agentId: String(data.agent_id), start: String(data.start), end: String(data.end), leadId: data.lead_id, ignoreSlotId }, { canForce: actor.privileged, reason: data.exception_reason });
   } else if (!Object.keys(errors).length && data.slot_type === 'Personale' && data.start && data.end) {
     // lo slot personale non può coprire un appuntamento già fissato dal centralino
     await lockAgent(tx, String(data.agent_id));

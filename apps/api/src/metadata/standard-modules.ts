@@ -573,6 +573,7 @@ export const STANDARD_MODULES: StandardModule[] = [
       { name: 'product', label: 'Prodotto di interesse', type: 'text', block: 'Appuntamento' },
       { name: 'call_agent_first', label: 'Chiamare prima agente', type: 'boolean', block: 'Appuntamento' },
       { name: 'backoffice_notes', label: 'Note backoffice', type: 'textarea', block: 'Note' },
+      { name: 'exception_reason', label: 'Eccezione forzata: motivazione', type: 'textarea', block: 'Appuntamento' },
       { name: 'notes', label: 'Note chiamata', type: 'textarea', block: 'Note' },
     ],
   },
@@ -722,6 +723,7 @@ export const STANDARD_MODULES: StandardModule[] = [
       { name: 'lead_id', label: 'Lead', type: 'relation', block: 'Collegamenti', options: { module: 'Leads' } },
       { name: 'call_id', label: 'Chiamata', type: 'relation', block: 'Collegamenti', options: { module: 'Calls' } },
       { name: 'notes', label: 'Note', type: 'textarea', block: 'Note' },
+      { name: 'exception_reason', label: 'Eccezione forzata: motivazione', type: 'textarea', block: 'Impegno' },
     ],
   },
   {
