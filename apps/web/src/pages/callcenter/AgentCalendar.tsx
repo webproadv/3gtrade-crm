@@ -119,13 +119,12 @@ export function AgentCalendar() {
     if (!isTnc) return;
     api<{ id: string; name: string }[]>('/users').then(setUsers).catch(() => setUsers([]));
   }, [isTnc]);
-  // attività di tutti gli utenti nel periodo (solo vista completa)
+  // attività dello stesso calendario del CRM (ognuno vede le sue; il centralino tutte)
   useEffect(() => {
-    if (!isTnc) return setActs([]);
-    api<ListResult>(`/calendar${qs({ from: range.from.toISOString(), to: to.toISOString() })}`)
+    api<ListResult>(`/calendar${qs({ from: range.from.toISOString(), to: to.toISOString(), slots: '0' })}`)
       .then((r) => setActs(r.items))
       .catch(() => setActs([]));
-  }, [isTnc, range.from.getTime(), to.getTime()]);
+  }, [range.from.getTime(), to.getTime()]);
 
   const agentOfUser = useMemo(() => new Map(allAgents.filter((a) => a.data.user_id).map((a) => [String(a.data.user_id), a])), [allAgents]);
   const agentName = (id: unknown) => agents.find((a) => a.id === id)?.label ?? '';

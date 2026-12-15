@@ -107,7 +107,7 @@ export function Calendar() {
   const item = (a: CrmRecord) => (
     <Link
       key={a.id}
-      to={`/m/Activities/${a.id}`}
+      to={`/m/${a.module || 'Activities'}/${a.id}`}
       className={`cal-item ${a.data.status === 'Completata' ? 'done' : ''} ${a.data.status === 'Annullata' ? 'cancelled' : ''}`}
       data-type={String(a.data.activity_type ?? '')}
       title={`${a.data.activity_type ?? ''} · ${a.label}`}
