@@ -5,6 +5,7 @@ import { App } from './App';
 import { SessionProvider } from './session';
 import './styles.css';
 import './responsive.css';
+import './theme.css';
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>

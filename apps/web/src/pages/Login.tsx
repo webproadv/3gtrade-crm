@@ -1,9 +1,11 @@
 import { FormEvent, useState } from 'react';
 import { useSession } from '../session';
 
+/** Azienda unica: non si chiede all'accesso (per altri ambienti si imposta VITE_TENANT in fase di build). */
+const TENANT = import.meta.env.VITE_TENANT || '3gtrade';
+
 export function Login() {
   const { login } = useSession();
-  const [tenant, setTenant] = useState('demo');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [error, setError] = useState('');
@@ -14,7 +16,7 @@ export function Login() {
     setBusy(true);
     setError('');
     try {
-      await login(tenant, email, password);
+      await login(TENANT, email, password);
     } catch (err) {
       setError((err as Error).message);
     } finally {
@@ -25,18 +27,18 @@ export function Login() {
   return (
     <div className="login-page">
       <form className="card login" onSubmit={submit}>
+        <div className="login-logo">
+          <img src="/logo.svg" alt="3G Trade" />
+        </div>
         <h1>3Gtrade CRM</h1>
-        <label>
-          Azienda (tenant)
-          <input value={tenant} onChange={(e) => setTenant(e.target.value)} required />
-        </label>
+        <p className="muted login-sub">Accedi con la tua email aziendale</p>
         <label>
           Email
-          <input type="email" value={email} onChange={(e) => setEmail(e.target.value)} required autoFocus />
+          <input type="email" value={email} onChange={(e) => setEmail(e.target.value)} required autoFocus autoComplete="username" />
         </label>
         <label>
           Password
-          <input type="password" value={password} onChange={(e) => setPassword(e.target.value)} required />
+          <input type="password" value={password} onChange={(e) => setPassword(e.target.value)} required autoComplete="current-password" />
         </label>
         {error && <div className="error">{error}</div>}
         <button className="primary" disabled={busy}>

@@ -25,6 +25,15 @@ const addDay = (d: Date, n: number) => {
   x.setDate(x.getDate() + n);
   return x;
 };
+function textOn(hex: string): string {
+  const m = /^#?([0-9a-f]{6})$/i.exec(hex.trim());
+  if (!m) return '#04121c';
+  const n = parseInt(m[1], 16);
+  const f = (v: number) => { v /= 255; return v <= 0.03928 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4); };
+  const L = 0.2126 * f((n >> 16) & 255) + 0.7152 * f((n >> 8) & 255) + 0.0722 * f(n & 255);
+  return L > 0.3 ? '#04121c' : '#ffffff';
+}
+
 const TILE_COLORS = ['#c026d3', '#a16207', '#7c7ca8', '#e879f9', '#7f1d1d', '#9333ea', '#a5b4fc', '#4338ca', '#14b8a6', '#22c55e', '#ca8a04', '#ea580c', '#ec4899', '#ef4444', '#475569', '#db2777', '#7e22ce', '#6366f1', '#dc2626'];
 
 const count = <T,>(list: T[], key: (x: T) => string): [string, number][] => {
@@ -87,7 +96,7 @@ function Tiles({ outcomes, active, onToggle }: { outcomes: CrmRecord[]; active: 
       {outcomes.map((o, i) => {
         const code = s(o.data.code);
         return (
-          <button key={o.id} type="button" className={active.has(code) ? 'on' : ''} style={{ background: TILE_COLORS[i % TILE_COLORS.length] }} onClick={() => onToggle(code)} title={o.label} aria-pressed={active.has(code)}>
+          <button key={o.id} type="button" className={active.has(code) ? 'on' : ''} style={{ background: TILE_COLORS[i % TILE_COLORS.length], color: textOn(TILE_COLORS[i % TILE_COLORS.length]) }} onClick={() => onToggle(code)} title={o.label} aria-pressed={active.has(code)}>
             <b>{code}</b>
             <span>{o.label}</span>
           </button>
@@ -568,7 +577,7 @@ function LeadReport({ d, mode }: { d: Data; mode: 'lead' | 'regioni' }) {
                 <th />
                 <th>Durata media</th>
                 <th>Tot. Chiamati</th>
-                {[...normal, ...fromNew].map((o) => <th key={o.id} title={o.label} style={{ background: colorOf(s(o.data.code)), color: '#fff' }}>{s(o.data.code)}</th>)}
+                {[...normal, ...fromNew].map((o) => <th key={o.id} title={o.label} style={{ background: colorOf(s(o.data.code)), color: textOn(colorOf(s(o.data.code))) }}>{s(o.data.code)}</th>)}
               </tr>
             </thead>
             <tbody>
