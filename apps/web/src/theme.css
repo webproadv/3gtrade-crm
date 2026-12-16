@@ -1,0 +1,112 @@
+/* =========================================================================
+   Tema scuro «futuristico»: blu notte, azzurro e verde neon, arancio per avvisi e stati.
+   Caricato per ultimo: rifinisce lo stile di base (variabili in :root di styles.css).
+   ========================================================================= */
+body {
+  background:
+    radial-gradient(1100px 520px at 85% -10%, rgba(56, 163, 255, 0.10), transparent 60%),
+    radial-gradient(900px 480px at -5% 105%, rgba(46, 230, 160, 0.07), transparent 60%),
+    var(--bg);
+  background-attachment: fixed;
+}
+::selection { background: rgba(56, 163, 255, 0.35); }
+a { color: #6cc0ff; }
+h1 { letter-spacing: 0.01em; }
+h1, h2 { color: #f1f6fc; }
+
+/* campi */
+input, select, textarea { background: var(--surface-2); border-color: var(--border); }
+input::placeholder, textarea::placeholder { color: #5f7690; }
+input:focus, select:focus, textarea:focus { outline: none; border-color: var(--accent); box-shadow: 0 0 0 3px rgba(56, 163, 255, 0.22); }
+option { background: var(--surface); color: var(--text); }
+input[type='checkbox'], input[type='radio'] { accent-color: var(--green); }
+input[type='date'], input[type='datetime-local'], input[type='time'] { color-scheme: dark; }
+
+/* pulsanti */
+button { background: var(--surface-2); }
+button:hover { border-color: var(--accent); box-shadow: 0 0 12px rgba(56, 163, 255, 0.25); }
+button.primary {
+  background: linear-gradient(135deg, #1f86ff 0%, #14b88a 100%);
+  border-color: transparent;
+  color: #04121c;
+  font-weight: 700;
+  text-shadow: none;
+}
+button.primary:hover { filter: brightness(1.12); box-shadow: 0 0 16px rgba(46, 230, 160, 0.35); }
+button.danger { color: var(--danger); border-color: rgba(255, 107, 107, 0.4); }
+
+/* superfici */
+.card, .table-wrap, .tc-box, .rp-card, .rp-chart { box-shadow: var(--glow); }
+.card { background: linear-gradient(180deg, var(--surface-2) 0%, var(--surface) 70%); }
+.table th { color: #9fb6cf; background: rgba(56, 163, 255, 0.06); text-transform: uppercase; letter-spacing: 0.04em; font-size: 11px; }
+.table tr.clickable:hover, .cc-table tbody tr:hover { background: rgba(56, 163, 255, 0.10); }
+.tag { background: rgba(46, 230, 160, 0.14); color: var(--green); border: 1px solid rgba(46, 230, 160, 0.35); }
+.ok { color: var(--green); }
+
+/* menu laterale CRM */
+.sidebar { background: linear-gradient(180deg, #08101b 0%, #060b13 100%); border-right: 1px solid var(--border); }
+.sidebar nav a:hover { background: rgba(56, 163, 255, 0.10); }
+.sidebar nav a.active { background: linear-gradient(90deg, rgba(56, 163, 255, 0.25), rgba(46, 230, 160, 0.05)); color: #fff; border-left-color: var(--green); }
+.nav-section { color: var(--orange); opacity: 0.9; }
+.nav-group.tnc .nav-toggle { border-left-color: var(--orange); }
+
+/* barra TNC */
+.tnc-shell { background: transparent; }
+.tnc-top { background: linear-gradient(90deg, #08101b, #0b1a2b); border-bottom: 1px solid var(--border); box-shadow: 0 4px 24px rgba(0, 0, 0, 0.5); }
+.tnc-title { color: var(--green); text-shadow: 0 0 12px rgba(46, 230, 160, 0.5); }
+.tnc-menu > button:hover, .tnc-menu.open > button { background: rgba(56, 163, 255, 0.16); }
+.tnc-menu.current > button { box-shadow: inset 0 -3px 0 var(--orange); }
+.tnc-drop { background: #0c1624; border-color: var(--accent); box-shadow: 0 12px 32px rgba(0, 0, 0, 0.6), 0 0 18px rgba(56, 163, 255, 0.18); }
+.tnc-drop a { color: var(--text); }
+.tnc-drop a:hover { background: rgba(56, 163, 255, 0.16); }
+.tnc-drop a.active { background: rgba(46, 230, 160, 0.16); color: var(--green); }
+
+/* tabelle TNC */
+.cc-table thead th, .ag-filter thead th, .ag-board-t thead th, .cc-rep thead th, .tc-lf thead th, .ar-table th {
+  background: #12263d; color: #cfe3f7;
+}
+.cc-table td, .cc-table th, .ag-board-t td, .ag-board-t th, .cc-rep td, .cc-rep th, .ar-table td, .ar-table th { border-color: var(--border); }
+.cc-filter-row td { background: #0f1f33; }
+.cc-late > td { background: rgba(255, 157, 61, 0.18); }
+.cc-hist { border-color: var(--border); }
+.tc-dh.today, .tc-adc.today, .tc-col.today, .tc-mc.today { background-color: rgba(255, 157, 61, 0.12); }
+.tc-pill, .ar-t { background: var(--orange); color: #1a0f00; }
+.ar-btn { background: rgba(255, 157, 61, 0.14); color: #ffb866; border-color: rgba(255, 157, 61, 0.5); }
+.ar-btn.ar-del { background: rgba(255, 107, 107, 0.14); color: #ff8b8b; border-color: rgba(255, 107, 107, 0.5); }
+.notice, .cc-exc { border-color: rgba(255, 157, 61, 0.5); }
+.error { border-color: rgba(255, 107, 107, 0.5); }
+
+/* accesso */
+.login-page {
+  background:
+    radial-gradient(700px 420px at 50% 0%, rgba(56, 163, 255, 0.22), transparent 65%),
+    radial-gradient(600px 400px at 100% 100%, rgba(46, 230, 160, 0.14), transparent 60%),
+    var(--bg);
+}
+.login {
+  max-width: 380px; padding: 28px 26px; gap: 14px;
+  border: 1px solid rgba(56, 163, 255, 0.45);
+  box-shadow: 0 0 0 1px rgba(56, 163, 255, 0.10), 0 0 40px rgba(56, 163, 255, 0.20), 0 20px 50px rgba(0, 0, 0, 0.55);
+  background: linear-gradient(180deg, #0f1b2c 0%, #0a121d 100%);
+}
+.login-logo { align-self: center; background: #fff; border-radius: 8px; padding: 8px 16px; }
+.login-logo img { display: block; height: 38px; }
+.login h1 { margin: 4px 0 0; font-size: 24px; background: linear-gradient(90deg, #6cc0ff, #2ee6a0); -webkit-background-clip: text; background-clip: text; color: transparent; }
+.login-sub { text-align: center; margin: -6px 0 4px; font-size: 13px; }
+.login button.primary { padding: 10px; font-size: 15px; }
+
+/* contrasto: testo scuro su accenti luminosi */
+.view-switch button.active, .tc-tab.on { color: #04121c; font-weight: 700; }
+.cal-day.today .cal-date { color: #04121c; }
+.tc-track i em { color: #04121c; filter: none; font-weight: 700; }
+.ar-t, .ar-t.in { color: var(--text); }
+.ar-t.in { background: rgba(46, 230, 160, 0.22); }
+.ar-t.on { background: var(--green); color: #04121c; }
+.tc-pill, .tc-pill.on { color: #1a0f00; }
+
+/* etichette numeriche su colori di serie variabili: pillola scura sempre leggibile */
+.tc-track i em, .tc-col-bar b { background: rgba(6, 10, 17, 0.88) !important; color: var(--text) !important; filter: none; padding: 1px 5px; border-radius: 4px; font-weight: 700; }
+.ar-t { background: var(--orange); color: #1a0f00; }
+.ar-t.in { background: rgba(46, 230, 160, 0.22); color: var(--text); }
+
+.rp-tiles button b, .rp-tiles button span { color: inherit; }

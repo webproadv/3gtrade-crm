@@ -58,7 +58,7 @@ select[multiple] option { padding: 2px 6px; }
   table.mcards { border: 0; }
   table.mcards thead { display: block; }
   table.mcards thead tr:first-child { display: none; }
-  table.mcards thead tr:not(:first-child) { background: #eef1ee; }
+  table.mcards thead tr:not(:first-child) { background: var(--surface-2); }
   table.mcards thead th, table.mcards thead td { display: block; border: 0; padding: 4px 0 !important; }
   table.mcards thead td[data-label]::before { content: attr(data-label); display: block; font-size: 11px; font-weight: 600; text-transform: uppercase; color: var(--muted); }
   table.mcards thead td:empty, table.mcards thead td:not(:has(input, select, button)) { display: none; }
@@ -67,7 +67,7 @@ select[multiple] option { padding: 2px 6px; }
   table.mcards td[data-label]::before { content: attr(data-label); display: block; font-size: 11px; font-weight: 600; letter-spacing: 0.03em; text-transform: uppercase; color: var(--muted); }
   table.mcards td:empty { display: none; }
   table.mcards .cc-actions, table.mcards .cc-filter-actions { display: flex; gap: 8px; flex-wrap: wrap; justify-content: flex-start; }
-  table.mcards tr.cc-late, table.mcards tr.cc-late > td { background: #fecaca; }
+  table.mcards tr.cc-late, table.mcards tr.cc-late > td { background: rgba(255,92,92,.16); }
   table.mcards tr.cc-late > td { background: transparent; }
   table.mcards input:not([type='checkbox']), table.mcards select, table.mcards textarea { width: 100%; min-width: 0; }
   table.mcards tr.clickable:active { background: var(--accent-soft); }
