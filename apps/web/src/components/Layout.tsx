@@ -1,4 +1,5 @@
 import { ResponsiveTables } from './ResponsiveTables';
+import { analisiEnergeticaUrl } from '../analisi';
 import { useEffect, useRef, useState } from 'react';
 import { Link, NavLink, Outlet, useLocation } from 'react-router-dom';
 import { useSession } from '../session';
@@ -170,6 +171,9 @@ export function Layout() {
             </NavLink>
           )}
           {!has('Calls') && has('AgentSlots') && <NavLink to="/agenti/calendario">La mia agenda</NavLink>}
+          <a className="nav-ext" href={analisiEnergeticaUrl()} target="_blank" rel="noopener noreferrer">
+            Analisi Energetica ↗
+          </a>
           <NavLink to="/reports">Rapporti</NavLink>
           {modules
             .filter((m) => !CC_MODULES.includes(m.name))
