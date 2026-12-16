@@ -137,3 +137,16 @@ html, body { overflow-x: hidden; }
   .ag-board-t th, .ag-board-t td { font-size: 11px; padding: 4px; }
 }
 .ag-board-t thead th, .ag-board-t tbody th { font-size: 11px !important; overflow-wrap: break-word; word-break: normal; hyphens: auto; padding: 4px; }
+
+/* righe alternate su tutte le tabelle: due tonalità ben distinguibili */
+tbody tr:nth-child(odd) > td, tbody tr:nth-child(odd) > th { background-color: #1a1c38; }
+tbody tr:nth-child(even) > td, tbody tr:nth-child(even) > th { background-color: #2f3470; }
+.cc-table tbody tr:nth-child(odd) > td, .ag-board-t tbody tr:nth-child(odd) > td, .cc-rep tbody tr:nth-child(odd) > td { background: #1a1c38; }
+.cc-table tbody tr:nth-child(even) > td, .ag-board-t tbody tr:nth-child(even) > td, .cc-rep tbody tr:nth-child(even) > td { background: #2f3470; }
+/* ritardi: rosso, sempre alternato */
+.cc-table tbody tr.cc-late:nth-child(odd) > td { background: #3d1a2c; }
+.cc-table tbody tr.cc-late:nth-child(even) > td { background: #6e2c47; }
+tbody tr:hover > td { background-color: #3b4080 !important; }
+.cc-table tbody tr.cc-late:hover > td { background-color: #7a3050 !important; }
+/* righe filtro e totali restano distinte */
+.cc-filter-row td { background: #20234a !important; }
