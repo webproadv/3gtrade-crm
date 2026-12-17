@@ -12,6 +12,8 @@ import type { ListViewDef, ViewConfig, ViewPage } from '../types';
  * Lista dei record con viste salvate come in vtenext: "Tutti" più le viste personali e pubbliche
  * (filtri, colonne e ordinamento), filtro "Assegnato a" e ricerca per nome.
  */
+const COMMERCIAL = ['Leads', 'Opportunities', 'SalesOrders', 'Accounts'];
+
 export function ListView() {
   const { module: name = '' } = useParams();
   const { module, me } = useSession();
@@ -97,6 +99,11 @@ export function ListView() {
   const mine = views.filter((v) => !v.shared);
   const shared = views.filter((v) => v.shared);
 
+  // nelle liste commerciali compare sempre l'agente assegnatario
+  const cols = (data?.columns ?? []).concat(
+    data && COMMERCIAL.includes(name) && !data.columns.some((c) => c.key === 'ownerId') ? [{ key: 'ownerId', label: 'Assegnatario', type: 'user' as const }] : [],
+  );
+
   return (
     <div>
       <div className="page-head">
@@ -111,7 +118,7 @@ export function ListView() {
             </button>
           </span>
         )}
-        {mod.permissions?.create && (
+        {mod.permissions?.create && (name !== 'SalesOrders' || me?.isAdmin) && (
           <button className="primary" onClick={() => nav(`/m/${name}/new`)}>
             Nuovo {mod.labelSingular.toLowerCase()}
           </button>
@@ -213,17 +220,18 @@ export function ListView() {
           <table className="table">
             <thead>
               <tr>
-                {data?.columns.map((c) => (
+                {cols.map((c) => (
                   <th key={c.key} onClick={() => toggleSort(c.key)} className="sortable">
                     {c.label} {sort === c.key ? (dir === 'asc' ? '▲' : '▼') : ''}
                   </th>
                 ))}
+                {me?.isAdmin && <th className="no-print" />}
               </tr>
             </thead>
             <tbody>
               {data?.items.map((r) => (
                 <tr key={r.id} onClick={() => nav(`/m/${name}/${r.id}`)} className="clickable">
-                  {data.columns.map((c, i) => {
+                  {cols.map((c, i) => {
                     const f = fieldOf(c.key);
                     const cell =
                       c.key === 'ownerId' ? (
@@ -247,11 +255,30 @@ export function ListView() {
                       </td>
                     );
                   })}
+                  {me?.isAdmin && (
+                    <td className="no-print" onClick={(e) => e.stopPropagation()}>
+                      <button
+                        className="danger"
+                        title="Elimina (solo amministratore)"
+                        onClick={async () => {
+                          if (!window.confirm(`Eliminare "${r.label || 'questo record'}"?`)) return;
+                          try {
+                            await api(`/records/${name}/${r.id}`, { method: 'DELETE' });
+                            setReload((n) => n + 1);
+                          } catch (e) {
+                            setError((e as Error).message);
+                          }
+                        }}
+                      >
+                        🗑
+                      </button>
+                    </td>
+                  )}
                 </tr>
               ))}
               {data?.items.length === 0 && (
                 <tr>
-                  <td colSpan={data.columns.length || 1} className="muted empty">
+                  <td colSpan={cols.length + (me?.isAdmin ? 1 : 0) || 1} className="muted empty">
                     Nessun record trovato.
                   </td>
                 </tr>

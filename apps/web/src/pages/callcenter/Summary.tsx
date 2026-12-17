@@ -42,8 +42,16 @@ type Line = {
   path: string;
 };
 
-const today = () => dayKey(new Date());
-const EMPTY = { from: today(), to: today(), operators: [] as string[], q: '', type: '', idMkt: '', city: '', province: '', region: '', product: '', campaign: '', source: '', outcome: '', last: false, whatsapp: false, view: 'Web' };
+/** Settimana di lavoro: da lunedì a sabato (di domenica vale quella appena finita). */
+function workWeek(now = new Date()) {
+  const mon = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+  mon.setDate(mon.getDate() - ((mon.getDay() + 6) % 7));
+  const sat = new Date(mon);
+  sat.setDate(mon.getDate() + 5);
+  return { from: dayKey(mon), to: dayKey(sat) };
+}
+const week = workWeek();
+const EMPTY = { from: week.from, to: week.to, operators: [] as string[], q: '', type: '', idMkt: '', city: '', province: '', region: '', product: '', campaign: '', source: '', outcome: '', last: false, whatsapp: false, view: 'Web' };
 type Filters = typeof EMPTY;
 
 /** Riepilogo delle chiamate effettuate: stessa tabella e stessi filtri (nelle intestazioni) di TNC. */

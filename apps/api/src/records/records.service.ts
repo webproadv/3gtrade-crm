@@ -54,6 +54,9 @@ const NUMERIC = new Set(['integer', 'number', 'currency', 'percent']);
 // date e date/ora sono salvate in ISO 8601 (UTC), quindi confrontabili come testo
 const RANGE_TYPES = new Set([...NUMERIC, 'date', 'datetime']);
 
+/** Origine dell'opportunità → provenienza della PDA. */
+const PDA_SOURCE: Record<string, string> = { 'Sito web': 'Sito web', Passaparola: 'Referenza', Fiera: 'Fiera', Telefonata: 'Call center', Altro: 'Altro' };
+
 @Injectable()
 export class RecordsService {
   constructor(private readonly meta: MetadataService) {}
@@ -279,6 +282,7 @@ export class RecordsService {
       data[doc.totals.vat] = 0;
       data[doc.totals.total] = grandTotal(0, 0, data[doc.totals.adjustment]);
     }
+    if (module === 'SalesOrders') await this.checkPdaSource(tx, sec, data);
     Object.assign(data, beforeSave(module, data, null));
     this.checkRules(module, data);
     await this.checkReferences(tx, fields, data);
@@ -304,6 +308,53 @@ export class RecordsService {
     await enqueueEvent(tx, sec.tenantId, 'record.created', { module, recordId: row.id, userId: sec.userId, data, viaWorkflow: sec.viaWorkflow });
     await this.afterWrite(tx, sec, module, row.id, null, data);
     return this.get(tx, sec, module, row.id);
+  }
+
+  /**
+   * La PDA nasce solo da un'opportunità Chiusa vinta (l'amministratore può crearla comunque).
+   * La provenienza è quella dell'opportunità, riportata dal sistema.
+   */
+  private async checkPdaSource(tx: Tx, sec: SecurityContext, data: Record<string, unknown>) {
+    const oppId = data.opportunity_id;
+    const opp =
+      typeof oppId === 'string' && isUuid(oppId)
+        ? (await tx.query<Row>(`SELECT * FROM records WHERE id = $1 AND module = 'Opportunities' AND deleted_at IS NULL`, [oppId])).rows[0]
+        : undefined;
+    if (!sec.isAdmin && opp?.data.sales_stage !== 'Chiusa vinta') {
+      throw new FieldValidationError({ opportunity_id: "La PDA si crea solo da un'opportunità Chiusa vinta" });
+    }
+    const src = opp ? PDA_SOURCE[String(opp.data.lead_source ?? '')] : undefined;
+    if (src) data.source = src;
+  }
+
+  /**
+   * Opportunità chiusa vinta con il flag "Crea PDA": crea la PDA collegata (stesso assegnatario),
+   * una sola volta, nel momento in cui la condizione diventa vera.
+   */
+  private async autoCreatePda(
+    tx: Tx,
+    sec: SecurityContext,
+    id: string,
+    before: Record<string, unknown> | null,
+    after: Record<string, unknown>,
+  ) {
+    const wins = (d: Record<string, unknown> | null) => d?.sales_stage === 'Chiusa vinta' && d.create_pda === true;
+    if (!wins(after) || wins(before) || typeof after.account_id !== 'string') return;
+    const exists = (
+      await tx.query(`SELECT 1 FROM records WHERE module = 'SalesOrders' AND deleted_at IS NULL AND data->>'opportunity_id' = $1 LIMIT 1`, [id])
+    ).rows[0];
+    if (exists) return;
+    const opp = (await tx.query<Row>(`SELECT * FROM records WHERE id = $1`, [id])).rows[0];
+    const data: Record<string, unknown> = {
+      subject: `PDA - ${opp.label || after.name || ''}`.trim(),
+      account_id: after.account_id,
+      opportunity_id: id,
+    };
+    if (typeof after.contact_id === 'string' && after.contact_id) data.contact_id = after.contact_id;
+    if (typeof after.description === 'string' && after.description.trim()) data.agent_notes = after.description.trim();
+    // la crea il sistema: non dipende dai permessi di chi chiude l'opportunità
+    const system: SecurityContext = { ...sec, isAdmin: true, hiddenFields: new Set(), readonlyFields: new Set() };
+    await this.create(tx, system, 'SalesOrders', { data, ownerId: opp.owner_id });
   }
 
   /**
@@ -498,6 +549,7 @@ export class RecordsService {
     after: Record<string, unknown> | null,
   ) {
     if (module !== 'SalesOrders' && module !== 'Opportunities') return;
+    if (module === 'Opportunities' && after) await this.autoCreatePda(tx, sec, id, before, after);
     const accounts = new Set<string>();
     for (const d of [before, after]) if (d && typeof d.account_id === 'string') accounts.add(d.account_id);
 

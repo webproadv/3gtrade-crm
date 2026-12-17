@@ -613,7 +613,15 @@ describe('PDA e prodotti', () => {
   });
 
   it('numera le PDA e calcola i campi di sistema', async () => {
-    const a = await as('pda_rep1').post('/records/SalesOrders', { data: { subject: 'Hotel - FV', account_id: ids.account } });
+    // la PDA si crea solo da un'opportunità Chiusa vinta (admin escluso)
+    const won = async (who: string, stage = 'Chiusa vinta') =>
+      (await as(who).post('/records/Opportunities', { data: { name: 'Hotel', account_id: ids.account, close_date: '2027-03-31', sales_stage: stage } })).body.id;
+    const noOpp = await as('pda_rep1').post('/records/SalesOrders', { data: { subject: 'Hotel - FV', account_id: ids.account } });
+    expect(noOpp.status).toBe(400);
+    const open = await won('pda_rep1', 'Proposta');
+    const notWon = await as('pda_rep1').post('/records/SalesOrders', { data: { subject: 'Hotel - FV', account_id: ids.account, opportunity_id: open } });
+    expect(notWon.status).toBe(400);
+    const a = await as('pda_rep1').post('/records/SalesOrders', { data: { subject: 'Hotel - FV', account_id: ids.account, opportunity_id: await won('pda_rep1') } });
     expect(a.status).toBe(201);
     const year = new Date().getFullYear();
     expect(a.body.data.order_number).toBe(`${year}-00001`);
@@ -621,7 +629,7 @@ describe('PDA e prodotti', () => {
     expect(a.body.data).toMatchObject({ status: 'Bozza', subtotal: 0, vat_total: 0, grand_total: 0 });
     expect(a.body.data.order_date).toMatch(/^\d{4}-\d{2}-\d{2}$/);
     ids.order = a.body.id;
-    const b = await as('pda_rep2').post('/records/SalesOrders', { data: { subject: 'Altra', account_id: ids.account } });
+    const b = await as('pda_rep2').post('/records/SalesOrders', { data: { subject: 'Altra', account_id: ids.account, opportunity_id: await won('pda_rep2') } });
     expect(b.body.data.order_number).toBe(`${year}-00002`);
     ids.order2 = b.body.id;
 
@@ -1211,6 +1219,28 @@ describe('workflow', () => {
     expect(await runs()).toBe(1);
   });
 
+  it('con il flag "Crea PDA" la chiusura vinta crea la PDA con lo stesso assegnatario, una sola volta', async () => {
+    const opp = (
+      await as('rep1').post('/records/Opportunities', {
+        data: { name: 'Con flag', account_id: ids.account, contact_id: ids.contact, close_date: '2027-03-31', sales_stage: 'Proposta', create_pda: true, description: 'Note trattativa' },
+      })
+    ).body;
+    const pdas = async () => (await as('admin').get(`/records/SalesOrders?filter[opportunity_id]=${opp.id}`)).body.items;
+    expect(await pdas()).toHaveLength(0);
+    expect((await as('rep1').patch(`/records/Opportunities/${opp.id}`, { data: { sales_stage: 'Chiusa vinta' } })).status).toBe(200);
+    const created = await pdas();
+    expect(created).toHaveLength(1);
+    expect(created[0].ownerId).toBe(opp.ownerId);
+    expect(created[0].data).toMatchObject({ account_id: ids.account, contact_id: ids.contact, agent_notes: 'Note trattativa', status: 'Bozza' });
+    await as('rep1').patch(`/records/Opportunities/${opp.id}`, { data: { description: 'Altro' } });
+    expect(await pdas()).toHaveLength(1);
+    // senza flag nessuna PDA automatica
+    const plain = (
+      await as('rep1').post('/records/Opportunities', { data: { name: 'Senza flag', account_id: ids.account, close_date: '2027-03-31', sales_stage: 'Chiusa vinta' } })
+    ).body.id;
+    expect((await as('admin').get(`/records/SalesOrders?filter[opportunity_id]=${plain}`)).body.items).toHaveLength(0);
+  });
+
   it('i workflow manuali sono pulsanti sulla scheda per chi può modificare il record', async () => {
     const opp = (
       await as('rep1').post('/records/Opportunities', {
@@ -1231,6 +1261,32 @@ describe('workflow', () => {
     expect(run.status).toBe(201);
     expect((await as('rep1').get(`/records/Opportunities/${opp}`)).body.data.description).toContain('Proposta inviata il');
     expect((await as('admin').del(`/workflows/${wf.body.id}`)).status).toBe(200);
+  });
+});
+
+describe('liste aziende da contattare', () => {
+  it('importa le righe come lead "Da contattare", salta duplicati e righe non valide', async () => {
+    const rows = [
+      { company: 'Rossi Metalli Srl', phone: '051 1234567', lead_city: 'Bologna', lead_province: 'BO', lead_region: 'emilia-romagna', vat_number: '01234567890' },
+      { company: 'Bianchi Snc', mobile: '+39 333 1112223' },
+      { company: 'Rossi Metalli bis', phone: '0511234567' }, // stesso numero
+      { company: 'Senza telefono Spa' },
+      { phone: '0612345678' }, // manca la ragione sociale
+    ];
+    const r = await as('cc').post('/callcenter/lists/import', { listName: 'Lista test', rows });
+    expect(r.status).toBe(201);
+    expect(r.body.created).toBe(2);
+    expect(r.body.duplicates).toEqual([3]);
+    expect(r.body.invalid.map((x: any) => x.row)).toEqual([4, 5]);
+    const leads = (await as('cc').get('/records/Leads?filter[campaign]=Lista test')).body.items;
+    expect(leads).toHaveLength(2);
+    expect(leads[0].data).toMatchObject({ customer_type: 'B2B', lead_status: 'Da contattare', lead_source: 'Call center' });
+    expect(leads.find((l: any) => l.data.company === 'Rossi Metalli Srl').data.lead_region).toBe('Emilia-Romagna');
+    // una seconda importazione della stessa lista non duplica nulla
+    const again = await as('cc').post('/callcenter/lists/import', { listName: 'Lista test', rows: rows.slice(0, 2) });
+    expect(again.body.created).toBe(0);
+    expect(again.body.duplicates).toEqual([1, 2]);
+    expect((await as('cc').post('/callcenter/lists/sheet', { url: 'https://example.com/x' })).status).toBe(400);
   });
 });
 
