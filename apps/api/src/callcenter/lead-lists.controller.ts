@@ -54,7 +54,7 @@ const SearchBody = z.object({
 });
 
 /** Chi può usare la ricerca (consuma crediti Google e Anthropic): admin e utenti autorizzati per nome o email. */
-const PROSPECTORS = ['mirco iovenitti', 'benedetta zarbo'];
+const PROSPECTORS = ['mirco iovenitti', 'mirko iovenitti', 'benedetta zarbo'];
 export async function canProspect(tx: { query: (q: string, v?: unknown[]) => Promise<{ rows: any[] }> }, userId: string): Promise<boolean> {
   const u = (await tx.query('SELECT email, first_name, last_name, is_admin FROM users WHERE id = $1', [userId])).rows[0];
   if (!u) return false;

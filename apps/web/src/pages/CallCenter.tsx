@@ -337,6 +337,8 @@ export function CallCenter() {
   const isHot = (l: CrmRecord) => Date.now() - arrival(l).getTime() <= hotDays * 86400000;
   const has = (set: Set<string>, v: unknown) => set.has(String(v ?? '').trim().toLowerCase());
 
+  // admin e utenti della ricerca per zona vedono sempre tutta Italia, qualunque sia l'operatore assegnato
+  const national = !!me?.canProspect;
   const allowed = (l: CrmRecord) => {
     const d = l.data;
     if (operator) {
@@ -345,8 +347,8 @@ export function CallCenter() {
       const inc = (k: string) => csv(operator.data[k]);
       const reg = new Set<string>([...((operator.data.included_regions as string[]) ?? [])].map((x) => x.toLowerCase()));
       const exr = new Set<string>([...((operator.data.excluded_regions as string[]) ?? [])].map((x) => x.toLowerCase()));
-      if (reg.size && !has(reg, d.lead_region)) return false;
-      if (has(exr, d.lead_region)) return false;
+      if (!national && reg.size && !has(reg, d.lead_region)) return false;
+      if (!national && has(exr, d.lead_region)) return false;
       for (const [field, key] of [['lead_source', 'sources'], ['product_interest', 'products'], ['campaign', 'campaigns']] as const) {
         const i = inc(`included_${key}`);
         const e = inc(`excluded_${key}`);
@@ -355,7 +357,7 @@ export function CallCenter() {
         if ([...e].some((x) => val.includes(x))) return false;
       }
     }
-    if (zone) {
+    if (zone && !national) {
       const regs = new Set<string>(((zone.data.regions as string[]) ?? []).map((x) => x.toLowerCase()));
       const provs = csv(zone.data.provinces);
       const exProvs = csv(zone.data.excluded_provinces);
@@ -469,7 +471,7 @@ export function CallCenter() {
         </div>
       </div>
       <p>
-        <b>Zona assegnata/e</b>: {zone ? zone.label : 'tutte'}
+        <b>Zona assegnata/e</b>: {zone && !national ? zone.label : 'tutte'}
       </p>
       <p className="muted">
         Operatore: {me?.firstName} {me?.lastName}. I lead in blacklist o con numero errato non compaiono nelle liste. Lead caldo = arrivato da al massimo {hotDays} giorni.{' '}
