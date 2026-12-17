@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { api } from '../api';
-import { groupByBlock } from '../components/blocks';
+import { groupByBlock, isFieldVisible } from '../components/blocks';
 import { Comments } from '../components/Comments';
 import { ConvertLead } from '../components/ConvertLead';
 import { FieldValue } from '../components/FieldValue';
@@ -186,7 +186,7 @@ export function RecordView() {
 
       {tab === 'details' && (
         <>
-          {groupByBlock(mod.fields.filter((f) => f.block !== totalsBlock || !mod.hasLines)).map(([block, fields]) => (
+          {groupByBlock(mod.fields.filter((f) => (f.block !== totalsBlock || !mod.hasLines) && isFieldVisible(f, rec.data))).map(([block, fields]) => (
             <section key={block} className="card">
               <h2>{block}</h2>
               <dl className="fields">

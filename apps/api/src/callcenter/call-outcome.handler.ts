@@ -50,9 +50,9 @@ export class CallOutcomeHandler implements EventHandler {
     };
 
     if (effect === 'Appuntamento') {
-      // se l'appuntamento è già nell'agenda del consulente (slot) non si crea anche un'attività: comparirebbe due volte nel calendario
-      const booked = (await tx.query(`SELECT 1 FROM records WHERE module = 'AgentSlots' AND deleted_at IS NULL AND data->>'call_id' = $1 LIMIT 1`, [recordId])).rows[0];
-      if (!booked) await addActivity(`Appuntamento: ${who}`, 'Appuntamento', d.appointment_at, d.agent_id ?? call.owner_id);
+      // l'attività "Appuntamento" è sempre creata: è lì che il commerciale registra l'esito. Se c'è anche lo slot in agenda,
+      // il calendario unico mostra una sola voce (stesso agente e stessa ora).
+      await addActivity(`Appuntamento: ${who}`, 'Appuntamento', d.appointment_at, d.agent_id ?? call.owner_id);
       // lo slot in agenda e l'assegnazione del lead al consulente avvengono nella stessa transazione della chiamata (RecordsService)
     } else if (effect === 'Richiamare') {
       await addActivity(`Richiamare: ${who}`, 'Chiamata', d.callback_at, call.owner_id);

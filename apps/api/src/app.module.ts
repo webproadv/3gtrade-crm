@@ -17,6 +17,7 @@ import { MetadataController } from './metadata/metadata.controller';
 import { MetadataService } from './metadata/metadata.service';
 import { CalendarController } from './records/calendar.controller';
 import { CommentsController } from './records/comments.controller';
+import { AppointmentOutcomeService } from './records/appointment-outcome.service';
 import { LeadConversionService } from './records/lead-conversion.service';
 import { LeadsController } from './records/leads.controller';
 import { LeadListsController } from './callcenter/lead-lists.controller';
@@ -72,6 +73,7 @@ export class AppModule {
         RecordsService,
         LinesService,
         LeadConversionService,
+        AppointmentOutcomeService,
         ReportsService,
         ListViewsService,
         AdminService,

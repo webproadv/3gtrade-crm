@@ -4,6 +4,7 @@ import { AuthInfo } from '../auth/auth.types';
 import { Auth } from '../auth/decorators';
 import { parseBody } from '../common/validation';
 import { ScopeService } from '../security/scope.service';
+import { AppointmentOutcomeService } from './appointment-outcome.service';
 import { RecordsService } from './records.service';
 
 const RecordBody = z.object({
@@ -28,6 +29,7 @@ export class RecordsController {
   constructor(
     private readonly scope: ScopeService,
     private readonly records: RecordsService,
+    private readonly outcomes: AppointmentOutcomeService,
   ) {}
 
   @Get()
@@ -50,7 +52,15 @@ export class RecordsController {
   @Patch(':id')
   update(@Auth() auth: AuthInfo, @Param('module') module: string, @Param('id') id: string, @Body() body: unknown) {
     const b = parseBody(RecordBody, body);
-    return this.scope.run(auth, (tx, sec) => this.records.update(tx, sec, module, id, b));
+    if (module !== 'Activities') return this.scope.run(auth, (tx, sec) => this.records.update(tx, sec, module, id, b));
+    // esito dell'appuntamento: crea cliente/opportunità o il richiamo nella stessa transazione
+    return this.scope.run(auth, async (tx, sec) => {
+      await this.outcomes.validate(tx, id, b.data);
+      const before = (await tx.query(`SELECT data->>'appointment_outcome' AS o FROM records WHERE id = $1`, [id])).rows[0]?.o ?? null;
+      const rec = await this.records.update(tx, sec, module, id, b);
+      const followUp = await this.outcomes.apply(tx, sec, id, before);
+      return followUp ? { ...(await this.records.get(tx, sec, module, id)), followUp } : rec;
+    });
   }
 
   @Delete(':id')

@@ -35,6 +35,8 @@ export interface FieldOptions {
   default?: unknown;
   /** calcolato dal sistema (numero del documento, totali): non modificabile dagli utenti */
   computed?: boolean;
+  /** mostra il campo solo se un altro campo del record ha uno dei valori indicati (solo interfaccia) */
+  showWhen?: { field: string; in: string[] };
 }
 
 /** Valore predefinito effettivo: "$today" diventa la data di oggi (AAAA-MM-GG, ora locale del server). */

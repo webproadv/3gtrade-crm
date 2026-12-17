@@ -1,7 +1,7 @@
 import { FormEvent, useEffect, useState } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { api, ApiError } from '../api';
-import { groupByBlock } from '../components/blocks';
+import { groupByBlock, isFieldVisible } from '../components/blocks';
 import { FieldInput } from '../components/FieldInput';
 import { useSession } from '../session';
 import type { CrmRecord, Refs } from '../types';
@@ -70,9 +70,11 @@ export function RecordForm() {
     try {
       const body = { data: payload, ownerId: ownerId || undefined };
       const r = id
-        ? await api<CrmRecord>(`/records/${name}/${id}`, { method: 'PATCH', body })
+        ? await api<CrmRecord & { followUp?: { opportunityId?: string } }>(`/records/${name}/${id}`, { method: 'PATCH', body })
         : await api<CrmRecord>(`/records/${name}`, { method: 'POST', body });
-      nav(`/m/${name}/${r.id}`);
+      // esito appuntamento "trattativa in corso": il commerciale si ritrova dentro l'opportunità creata
+      const opp = (r as { followUp?: { opportunityId?: string } }).followUp?.opportunityId;
+      nav(opp ? `/m/Opportunities/${opp}` : `/m/${name}/${r.id}`);
     } catch (err) {
       if (err instanceof ApiError) {
         setErrors(err.errors);
@@ -100,7 +102,7 @@ export function RecordForm() {
         </div>
       </div>
       {error && <div className="error">{error}</div>}
-      {groupByBlock(mod.fields).map(([block, fields]) => (
+      {groupByBlock(mod.fields.filter((f) => isFieldVisible(f, data))).map(([block, fields]) => (
         <section key={block} className="card">
           <h2>{block}</h2>
           <div className="form-grid">

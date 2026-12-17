@@ -20,7 +20,7 @@ export interface Field {
   isCustom: boolean;
   inList: boolean;
   sortOrder: number;
-  options: { values?: string[]; module?: string; maxLength?: number; computed?: boolean };
+  options: { values?: string[]; module?: string; maxLength?: number; computed?: boolean; showWhen?: { field: string; in: string[] } };
   editable?: boolean;
 }
 
