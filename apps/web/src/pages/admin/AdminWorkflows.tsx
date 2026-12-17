@@ -56,7 +56,7 @@ export function AdminWorkflows() {
       </div>
       <p className="muted small">
         Regole automatiche: quando succede qualcosa su un record (o a una scadenza), se le condizioni sono vere, il CRM
-        esegue le azioni. Le email per i clienti non partono mai da sole: restano bozze da inviare dalla scheda.
+        esegue le azioni.
       </p>
       {error && <div className="error">{error}</div>}
       {info && <div className="notice">{info}</div>}

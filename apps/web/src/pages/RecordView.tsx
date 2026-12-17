@@ -3,7 +3,6 @@ import { Link, useNavigate, useParams } from 'react-router-dom';
 import { api } from '../api';
 import { groupByBlock } from '../components/blocks';
 import { Comments } from '../components/Comments';
-import { RecordEmails } from '../components/RecordEmails';
 import { ConvertLead } from '../components/ConvertLead';
 import { FieldValue } from '../components/FieldValue';
 import { formatDateTime } from '../components/format';
@@ -61,7 +60,6 @@ export function RecordView() {
   const [error, setError] = useState('');
   const [converting, setConverting] = useState(false);
   const [buttons, setButtons] = useState<{ id: string; name: string; description: string; buttonLabel: string }[]>([]);
-  const [emailsKey, setEmailsKey] = useState(0);
   const [notice, setNotice] = useState('');
 
   useEffect(() => {
@@ -141,7 +139,6 @@ export function RecordView() {
                     });
                     setNotice(`${b.buttonLabel}: ${r.message || 'fatto'}.`);
                     reload();
-                    setEmailsKey((k) => k + 1);
                   } catch (e) {
                     setNotice((e as Error).message);
                   }
@@ -205,13 +202,6 @@ export function RecordView() {
             </section>
           ))}
           {mod.hasLines && <LinesEditor mod={mod} rec={rec} onSaved={reload} />}
-          <RecordEmails
-            module={name}
-            id={id}
-            canEdit={!!rec.permissions?.edit}
-            reloadKey={emailsKey}
-            defaultTo={typeof rec.data.email === 'string' ? rec.data.email : ''}
-          />
           <Comments module={name} id={id} />
           {related.map((r) => {
             const relMod = module(r.module);

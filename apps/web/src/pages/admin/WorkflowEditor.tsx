@@ -9,7 +9,6 @@ import {
   ACTION_LABELS,
   TRIGGER_LABELS,
   editableFields,
-  emailTargets,
   newAction,
   newTrigger,
 } from './workflowText';
@@ -83,7 +82,6 @@ export function WorkflowEditor() {
 
   const t = wf.trigger;
   const dateFields = mod?.fields.filter((f) => f.type === 'date' || f.type === 'datetime') ?? [];
-  const targets = emailTargets(mod, modules);
 
   return (
     <div>
@@ -291,49 +289,6 @@ export function WorkflowEditor() {
                 <label className="wide">
                   <span>Descrizione</span>
                   <textarea rows={2} value={a.description} onChange={(e) => setAction(i, { ...a, description: e.target.value })} />
-                </label>
-              </div>
-            )}
-
-            {a.type === 'send_email' && (
-              <div className="form-grid">
-                <label className="wide">
-                  <span>Destinatario</span>
-                  <select value={a.to} onChange={(e) => setAction(i, { ...a, to: e.target.value })}>
-                    <optgroup label="Interne (partono da sole)">
-                      <option value="owner">Assegnatario del record</option>
-                      {users.map((u) => (
-                        <option key={u.id} value={`user:${u.id}`}>
-                          {u.name}
-                        </option>
-                      ))}
-                    </optgroup>
-                    {targets.length > 0 && (
-                      <optgroup label="Cliente (bozza da inviare a mano)">
-                        {targets.map((x) => (
-                          <option key={x.value} value={x.value}>
-                            {x.label}
-                          </option>
-                        ))}
-                      </optgroup>
-                    )}
-                  </select>
-                  {err(`actions.${i}.to`)}
-                </label>
-                {a.to.startsWith('field:') && (
-                  <p className="notice small wide">
-                    Email per il cliente: il workflow la prepara come bozza sulla scheda. Parte solo quando un utente la
-                    controlla e preme Invia.
-                  </p>
-                )}
-                <label className="wide">
-                  <span>Oggetto</span>
-                  <input value={a.subject} onChange={(e) => setAction(i, { ...a, subject: e.target.value })} />
-                  {err(`actions.${i}.subject`)}
-                </label>
-                <label className="wide">
-                  <span>Testo</span>
-                  <textarea rows={6} value={a.body} onChange={(e) => setAction(i, { ...a, body: e.target.value })} />
                 </label>
               </div>
             )}
