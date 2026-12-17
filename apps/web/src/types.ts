@@ -75,6 +75,7 @@ export interface Me {
   isAdmin: boolean;
   role: string;
   tenantName: string;
+  canProspect?: boolean;
 }
 
 export type FilterOp = 'eq' | 'neq' | 'contains' | 'empty' | 'notEmpty' | 'gt' | 'gte' | 'lt' | 'lte' | 'period';

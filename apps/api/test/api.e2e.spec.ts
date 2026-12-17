@@ -1286,6 +1286,11 @@ describe('liste aziende da contattare', () => {
     const again = await as('cc').post('/callcenter/lists/import', { listName: 'Lista test', rows: rows.slice(0, 2) });
     expect(again.body.created).toBe(0);
     expect(again.body.duplicates).toEqual([1, 2]);
+    // la ricerca per zona è riservata: il centralino non può, l'admin sì (qui senza chiavi configurate)
+    expect((await as('cc').post('/callcenter/lists/search', { zone: 'Bologna', type: 'capannoni', count: 5 })).status).toBe(403);
+    expect((await as('cc').get('/auth/me')).body.canProspect).toBe(false);
+    expect((await as('admin').get('/auth/me')).body.canProspect).toBe(true);
+    expect((await as('admin').post('/callcenter/lists/search', { zone: 'Bologna', type: 'capannoni', count: 5 })).status).toBe(503);
     expect((await as('cc').post('/callcenter/lists/sheet', { url: 'https://example.com/x' })).status).toBe(400);
   });
 });
