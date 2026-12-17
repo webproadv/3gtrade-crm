@@ -1398,6 +1398,38 @@ describe('stesso agente in tutte le fasi', () => {
   });
 });
 
+describe('lead in chiamata', () => {
+  const outcomeId = async (name: string) => {
+    const r = await as('admin').get('/records/CallOutcomes?pageSize=50');
+    return r.body.items.find((o: any) => o.data.name === name).id as string;
+  };
+  it('un solo operatore alla volta: il secondo viene respinto finché il primo non libera', async () => {
+    const lead = await as('cc').post('/records/Leads', { data: { last_name: 'Blocco Srl', company: 'Blocco Srl', customer_type: 'B2B', phone: '0515555555' } });
+    const outcome = await outcomeId('Non risponde');
+    expect((await as('cc').post(`/callcenter/lead-locks/${lead.body.id}`, {})).status).toBe(201);
+    // lo stesso operatore rinnova senza problemi
+    expect((await as('cc').post(`/callcenter/lead-locks/${lead.body.id}`, {})).status).toBe(201);
+    // l'altro non può bloccarlo né registrare chiamate
+    const other = await as('admin').post(`/callcenter/lead-locks/${lead.body.id}`, {});
+    expect(other.status).toBe(409);
+    expect(other.body.message).toContain('già in chiamata');
+    expect((await as('admin').post('/records/Calls', { data: { lead_id: lead.body.id, outcome_id: outcome } })).status).toBe(409);
+    const list = await as('admin').get('/callcenter/lead-locks');
+    expect(list.body.some((l: any) => l.leadId === lead.body.id)).toBe(true);
+    // liberato, passa all'altro
+    expect((await as('cc').del(`/callcenter/lead-locks/${lead.body.id}`)).status).toBe(200);
+    expect((await as('admin').post(`/callcenter/lead-locks/${lead.body.id}`, {})).status).toBe(201);
+  });
+
+  it('registrare la chiamata libera il lead', async () => {
+    const lead = await as('cc').post('/records/Leads', { data: { last_name: 'Libera Srl', company: 'Libera Srl', customer_type: 'B2B', phone: '0516666666' } });
+    await as('cc').post(`/callcenter/lead-locks/${lead.body.id}`, {});
+    const call = await as('cc').post('/records/Calls', { data: { lead_id: lead.body.id, outcome_id: await outcomeId('Non risponde') } });
+    expect(call.status).toBe(201);
+    expect((await as('cc').get('/callcenter/lead-locks')).body.some((l: any) => l.leadId === lead.body.id)).toBe(false);
+  });
+});
+
 describe('call center: lead, agenda, dati di esempio', () => {
   let agentId: string;
   const outcomeId = async (name: string) => {

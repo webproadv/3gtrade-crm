@@ -2,6 +2,7 @@ import { BadRequestException, ForbiddenException, Injectable, NotFoundException 
 import { Tx } from '../db/database.service';
 import { enqueueEvent } from '../events/outbox';
 import { checkAgentSlot, checkCall } from '../callcenter/call-rules';
+import { assertNotLocked } from '../callcenter/lead-lock';
 import {
   FieldDef,
   FieldValidationError,
@@ -287,6 +288,8 @@ export class RecordsService {
     this.checkRules(module, data);
     await this.checkReferences(tx, fields, data);
     if (module === 'Calls') await checkCall(tx, data, sec.isAdmin || !!sec.modules.Calls?.viewAll);
+    // un lead in chiamata da un altro operatore non si può lavorare
+    if (module === 'Calls' && typeof data.lead_id === 'string') await assertNotLocked(tx, data.lead_id, sec.userId);
     if (module === 'AgentSlots') await checkAgentSlot(tx, data, { userId: sec.userId, privileged: sec.isAdmin || !!sec.modules.AgentSlots?.viewAll });
     let ownerId = body.ownerId ? await this.checkOwner(tx, body.ownerId) : sec.userId;
     if (module === 'SalesOrders' && !body.ownerId && typeof data.opportunity_id === 'string') {
@@ -310,6 +313,8 @@ export class RecordsService {
     ).rows[0];
     await this.history(tx, sec, row.id, 'create', data);
     if (module === 'Calls') await this.bookCallSlot(tx, sec, row.id, data);
+    // registrata la chiamata, il lead torna libero
+    if (module === 'Calls' && typeof data.lead_id === 'string') await tx.query(`DELETE FROM lead_locks WHERE lead_id = $1 AND user_id = $2`, [data.lead_id, sec.userId]);
     await enqueueEvent(tx, sec.tenantId, 'record.created', { module, recordId: row.id, userId: sec.userId, data, viaWorkflow: sec.viaWorkflow });
     await this.afterWrite(tx, sec, module, row.id, null, data);
     return this.get(tx, sec, module, row.id);
