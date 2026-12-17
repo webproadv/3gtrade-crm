@@ -20,6 +20,7 @@ import { CommentsController } from './records/comments.controller';
 import { AppointmentOutcomeService } from './records/appointment-outcome.service';
 import { LeadConversionService } from './records/lead-conversion.service';
 import { LeadsController } from './records/leads.controller';
+import { LeadLockController } from './callcenter/lead-lock.controller';
 import { LeadListsController } from './callcenter/lead-lists.controller';
 import { LinesController } from './records/lines.controller';
 import { LinesService } from './records/lines.service';
@@ -57,6 +58,7 @@ export class AppModule {
         LinesController,
         LeadsController,
         LeadListsController,
+        LeadLockController,
         CommentsController,
         ReportsController,
         ListViewsController,

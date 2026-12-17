@@ -1,6 +1,6 @@
 import { Fragment, useCallback, useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { api, qs } from '../api';
+import { ApiError, api, getToken, qs } from '../api';
 import { formatDate } from '../components/format';
 import { useSession } from '../session';
 import type { CrmRecord, ListResult } from '../types';
@@ -100,6 +100,7 @@ function Table({
   regions,
   callsOf,
   zoneName,
+  locks,
 }: {
   title: string;
   rows: Row[];
@@ -107,6 +108,7 @@ function Table({
   regions: string[];
   callsOf: (r: Row) => CrmRecord[];
   zoneName?: string;
+  locks?: Map<string, string>;
 }) {
   const [draft, setDraft] = useState<Filters>(EMPTY_FILTERS);
   const [applied, setApplied] = useState<Filters>(EMPTY_FILTERS);
@@ -257,7 +259,11 @@ function Table({
                     >
                       🕘
                     </button>{' '}
-                    {r.path ? (
+                    {r.path && locks?.get(r.id) ? (
+                      <span className="cc-busy" title={`In chiamata da ${locks.get(r.id)}`}>
+                        In chiamata · {locks.get(r.id)}
+                      </span>
+                    ) : r.path ? (
                       <Link className="cc-call" to={r.path}>
                         Chiama
                       </Link>
@@ -294,6 +300,18 @@ export function CallCenter() {
   const [zones, setZones] = useState<CrmRecord[]>([]);
   const [settings, setSettings] = useState<CrmRecord | null>(null);
   const [error, setError] = useState('');
+  const [locks, setLocks] = useState<Map<string, string>>(new Map());
+
+  // lead in chiamata da altri operatori: aggiornati ogni 30 secondi
+  useEffect(() => {
+    const refresh = () =>
+      api<{ leadId: string; userId: string; userName: string }[]>('/callcenter/lead-locks')
+        .then((l) => setLocks(new Map(l.filter((x) => x.userId !== me?.id).map((x) => [x.leadId, x.userName]))))
+        .catch(() => undefined);
+    refresh();
+    const t = setInterval(refresh, 30_000);
+    return () => clearInterval(t);
+  }, [me?.id]);
 
   const load = useCallback(async () => {
     const [l, c, k, a, o, op, z, s] = await Promise.all([
@@ -477,9 +495,9 @@ export function CallCenter() {
         Operatore: {me?.firstName} {me?.lastName}. I lead in blacklist o con numero errato non compaiono nelle liste. Lead caldo = arrivato da al massimo {hotDays} giorni.{' '}
         <Link to="/callcenter/nuovo-lead">Inserimento lead</Link>
       </p>
-      <Table title="In evidenza da richiamare" rows={recall} variant="recall" regions={regions} callsOf={callsOf} />
-      <Table title="Chiamate da effettuare" rows={toCall} variant="toCall" regions={regions} callsOf={callsOf} />
-      <Table title="In evidenza non rispondono" rows={noAnswer} variant="recall" regions={regions} callsOf={callsOf} />
+      <Table title="In evidenza da richiamare" rows={recall} variant="recall" regions={regions} callsOf={callsOf}  locks={locks} />
+      <Table title="Chiamate da effettuare" rows={toCall} variant="toCall" regions={regions} callsOf={callsOf}  locks={locks} />
+      <Table title="In evidenza non rispondono" rows={noAnswer} variant="recall" regions={regions} callsOf={callsOf}  locks={locks} />
     </div>
   );
 }
@@ -612,6 +630,27 @@ export function CallPage({ kind = 'Contacts' }: { kind?: 'Contacts' | 'Leads' })
   const [f, setF] = useState<Record<string, string>>({ contact_type: 'B2B' });
   const [error, setError] = useState('');
   const [errors, setErrors] = useState<Record<string, string>>({});
+
+  // lead in chiamata: un solo operatore alla volta. Il blocco si rinnova ogni minuto e si libera uscendo dalla scheda
+  useEffect(() => {
+    if (kind !== 'Leads') return;
+    let alive = true;
+    const renew = () =>
+      api(`/callcenter/lead-locks/${id}`, { method: 'POST' }).catch((e) => {
+        if (alive && e instanceof ApiError && e.status === 409) {
+          alert(`${e.message}. Scegli un altro lead.`);
+          nav('/callcenter');
+        }
+      });
+    renew();
+    const t = setInterval(renew, 60_000);
+    return () => {
+      alive = false;
+      clearInterval(t);
+      const token = getToken();
+      fetch(`/api/callcenter/lead-locks/${id}`, { method: 'DELETE', keepalive: true, headers: token ? { authorization: `Bearer ${token}` } : {} }).catch(() => undefined);
+    };
+  }, [id, kind, nav]);
 
   useEffect(() => {
     (async () => {

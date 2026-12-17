@@ -153,3 +153,5 @@ tbody tr:hover > td { background-color: #3b4080 !important; }
 
 /* avviso lead freddo nello script chiamata */
 .cc-script .cc-cold { background: #3a2f12; border: 1px solid #e0a73a; color: #ffe9b8; margin: 8px; border-radius: 4px; }
+
+.cc-busy{display:inline-block;padding:2px 8px;border-radius:10px;background:#4b3a1a;color:#ffd48a;font-size:12px;white-space:nowrap}
