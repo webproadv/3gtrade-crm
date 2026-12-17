@@ -115,7 +115,7 @@ export function RecordView() {
               Segna come completata
             </button>
           )}
-          {name === 'Opportunities' && module('SalesOrders')?.permissions?.create && typeof rec.data.account_id === 'string' && (
+          {name === 'Opportunities' && rec.data.sales_stage === 'Chiusa vinta' && module('SalesOrders')?.permissions?.create && typeof rec.data.account_id === 'string' && (
             <button className="primary" onClick={() => nav(`/m/SalesOrders/new?${pdaFromOpportunity(rec)}`)}>
               Crea PDA
             </button>
@@ -235,6 +235,9 @@ export function RecordView() {
                               <FieldValue field={c} value={it.data[c.name]} refs={r.refs} />
                             </td>
                           ))}
+                          {['Leads', 'Opportunities', 'SalesOrders'].includes(r.module) && (
+                            <td className="muted">{r.refs.users?.[it.ownerId] ?? '—'}</td>
+                          )}
                         </tr>
                       ))}
                     </tbody>

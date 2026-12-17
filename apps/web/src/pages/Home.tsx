@@ -74,6 +74,7 @@ export function Home() {
                     </td>
                     <td>{o.data.close_date ? formatDate(String(o.data.close_date)) : '—'}</td>
                     <td className="num">{o.data.amount != null ? formatCurrency(Number(o.data.amount)) : '—'}</td>
+                    <td className="muted">{opps?.refs.users[o.ownerId] ?? '—'}</td>
                   </tr>
                 ))}
               </tbody>

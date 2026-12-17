@@ -19,6 +19,7 @@ import { CalendarController } from './records/calendar.controller';
 import { CommentsController } from './records/comments.controller';
 import { LeadConversionService } from './records/lead-conversion.service';
 import { LeadsController } from './records/leads.controller';
+import { LeadListsController } from './callcenter/lead-lists.controller';
 import { LinesController } from './records/lines.controller';
 import { LinesService } from './records/lines.service';
 import { RecordsController } from './records/records.controller';
@@ -54,6 +55,7 @@ export class AppModule {
         CalendarController,
         LinesController,
         LeadsController,
+        LeadListsController,
         CommentsController,
         ReportsController,
         ListViewsController,

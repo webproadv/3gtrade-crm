@@ -12,6 +12,7 @@ import { AgentCalendar } from './pages/callcenter/AgentCalendar';
 import { ArchivesHub, CalendarSettings, CallParams, OperatorsList, ZoneModels } from './pages/callcenter/Archives';
 import { CustomerCareNew, CustomerCareSummary } from './pages/callcenter/CustomerCare';
 import { NewLead } from './pages/callcenter/NewLead';
+import { LoadLists } from './pages/callcenter/LoadLists';
 import { CallReports, ReportPage } from './pages/callcenter/Reports';
 import { CallSummary } from './pages/callcenter/Summary';
 import { ZoneSearch } from './pages/callcenter/ZoneSearch';
@@ -42,6 +43,7 @@ export function App() {
         <Route path="callcenter/lead/:id" element={<CallPage kind="Leads" />} />
         <Route path="callcenter/storico/:id" element={<CallDetail />} />
         <Route path="callcenter/nuovo-lead" element={<NewLead />} />
+        <Route path="callcenter/liste" element={<LoadLists />} />
         <Route path="callcenter/riepilogo" element={<CallSummary />} />
         <Route path="callcenter/riepilogo-customer-care" element={<CustomerCareSummary />} />
         <Route path="callcenter/customer-care/nuova" element={<CustomerCareNew />} />

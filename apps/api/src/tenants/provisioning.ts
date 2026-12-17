@@ -296,6 +296,18 @@ export async function ensureStandardModules(pool: Pool): Promise<string[]> {
           added.push(`${t.slug}: campo ${m.name}.${f.name}`);
         }
       }
+      // "Crea PDA" accanto alla fase di vendita; origine opportunità e provenienza PDA riportate dal sistema (non modificabili)
+      await tx.query(
+        `UPDATE fields f SET sort_order = s.sort_order + 1
+           FROM fields s
+          WHERE f.module = 'Opportunities' AND f.name = 'create_pda' AND s.module = 'Opportunities' AND s.name = 'sales_stage'
+            AND f.tenant_id = s.tenant_id AND f.sort_order <> s.sort_order + 1`,
+      );
+      await tx.query(
+        `UPDATE fields SET options = options || '{"computed": true}'::jsonb
+          WHERE ((module = 'Opportunities' AND name = 'lead_source') OR (module = 'SalesOrders' AND name = 'source'))
+            AND NOT coalesce((options->>'computed')::boolean, false)`,
+      );
       // la chiamata a un lead non ha un contatto: le aziende create con la prima versione avevano ancora il vincolo
       const relaxed = await tx.query(`UPDATE fields SET required = false WHERE module = 'Calls' AND name = 'contact_id' AND required`);
       if (relaxed.rowCount) added.push(`${t.slug}: Calls.contact_id non più obbligatorio`);

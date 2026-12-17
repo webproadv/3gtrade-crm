@@ -120,12 +120,17 @@ export class LeadConversionService {
           amount: o.amount ?? lead.budget,
           close_date: o.closeDate ?? addDays(30),
           sales_stage: o.salesStage ?? 'Qualificazione',
-          lead_source: OPPORTUNITY_SOURCE[String(lead.lead_source)],
           description: lead.appointment_notes ?? lead.description,
         },
         input.ownerId,
       );
       opportunityId = opp.id;
+      // la fonte segnalata dal call center passa all'opportunità e non si modifica più
+      const src = OPPORTUNITY_SOURCE[String(lead.lead_source)];
+      if (src) {
+        const oppRow = (await tx.query<Row>(`SELECT * FROM records WHERE id = $1`, [opp.id])).rows[0];
+        await this.records.setComputed(tx, sec, 'Opportunities', oppRow, { lead_source: src });
+      }
     }
 
     await this.records.setComputed(tx, sec, 'Leads', row, {
