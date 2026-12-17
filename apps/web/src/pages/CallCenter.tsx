@@ -9,6 +9,8 @@ import { csv, loadAll, when } from './callcenter/common';
 /** Riga normalizzata delle tre tabelle della dashboard (lead o contatto). */
 type Row = {
   id: string;
+  leadId: string; // lead da assegnare ('' per i contatti)
+  assignedTo: string; // utente call center a cui è assegnato
   path: string;
   hist: { kind: 'lead' | 'contact'; id: string };
   hot: boolean | null;
@@ -101,6 +103,8 @@ function Table({
   callsOf,
   zoneName,
   locks,
+  assignees,
+  onAssign,
 }: {
   title: string;
   rows: Row[];
@@ -109,6 +113,8 @@ function Table({
   callsOf: (r: Row) => CrmRecord[];
   zoneName?: string;
   locks?: Map<string, string>;
+  assignees?: { id: string; name: string }[];
+  onAssign?: (leadId: string, userId: string) => void;
 }) {
   const [draft, setDraft] = useState<Filters>(EMPTY_FILTERS);
   const [applied, setApplied] = useState<Filters>(EMPTY_FILTERS);
@@ -124,7 +130,7 @@ function Table({
   const onKey = (e: React.KeyboardEvent) => {
     if (e.key === 'Enter') search();
   };
-  const cols = variant === 'recall' ? 10 : 10;
+  const cols = 10;
   return (
     <section className="cc-box" aria-label={title}>
       <div className="cc-box-head">
@@ -259,6 +265,22 @@ function Table({
                     >
                       🕘
                     </button>{' '}
+                    {r.leadId && assignees?.length && onAssign ? (
+                      <select
+                        className="cc-assign"
+                        aria-label={`Assegna ${r.name} a`}
+                        title="Assegna a un operatore"
+                        value={r.assignedTo}
+                        onChange={(e) => onAssign(r.leadId, e.target.value)}
+                      >
+                        <option value="">Assegna a…</option>
+                        {assignees.map((u) => (
+                          <option key={u.id} value={u.id}>
+                            {u.name}
+                          </option>
+                        ))}
+                      </select>
+                    ) : null}{' '}
                     {r.path && locks?.get(r.id) ? (
                       <span className="cc-busy" title={`In chiamata da ${locks.get(r.id)}`}>
                         In chiamata · {locks.get(r.id)}
@@ -301,6 +323,7 @@ export function CallCenter() {
   const [settings, setSettings] = useState<CrmRecord | null>(null);
   const [error, setError] = useState('');
   const [locks, setLocks] = useState<Map<string, string>>(new Map());
+  const [assignees, setAssignees] = useState<{ id: string; name: string }[]>([]);
 
   // lead in chiamata da altri operatori: aggiornati ogni 30 secondi
   useEffect(() => {
@@ -335,6 +358,20 @@ export function CallCenter() {
   }, []);
 
   useEffect(() => {
+    if (!(me?.isAdmin || me?.canProspect)) return;
+    api<{ id: string; name: string }[]>('/users').then(setAssignees).catch(() => undefined);
+  }, [me?.isAdmin, me?.canProspect]);
+
+  const assign = async (leadId: string, userId: string) => {
+    try {
+      await api(`/records/Leads/${leadId}`, { method: 'PATCH', body: { data: { call_assigned_to: userId || null } } });
+      await load();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Assegnazione non riuscita');
+    }
+  };
+
+  useEffect(() => {
     load().catch((e) => setError(e instanceof Error ? e.message : 'Errore di caricamento'));
   }, [load]);
 
@@ -357,8 +394,13 @@ export function CallCenter() {
 
   // admin e utenti della ricerca per zona vedono sempre tutta Italia, qualunque sia l'operatore assegnato
   const national = !!me?.canProspect;
+  const canAssign = !!me?.isAdmin || !!me?.canProspect;
   const allowed = (l: CrmRecord) => {
     const d = l.data;
+    // lead assegnato a un operatore: lo vede solo lui (e chi può assegnare); gli altri operatori no
+    const assigned = String(d.call_assigned_to ?? '');
+    if (assigned && assigned === me?.id) return true;
+    if (assigned && !canAssign) return false;
     if (operator) {
       if (d.customer_type === 'B2B' && operator.data.can_see_b2b === false) return false;
       if (d.customer_type !== 'B2B' && operator.data.can_see_b2c === false) return false;
@@ -399,6 +441,8 @@ export function CallCenter() {
     const last = lastCall(lead ? 'lead' : 'contact', c.id);
     return {
       id: '',
+      leadId: lead?.id ?? '',
+      assignedTo: lead ? str(d.call_assigned_to) : '',
       path: lead ? `/callcenter/lead/${lead.id}` : `/callcenter/chiamata/${c.id}`,
       hist: { kind: lead ? 'lead' : 'contact', id: c.id },
       hot: lead ? isHot(lead) : null,
@@ -495,9 +539,9 @@ export function CallCenter() {
         Operatore: {me?.firstName} {me?.lastName}. I lead in blacklist o con numero errato non compaiono nelle liste. Lead caldo = arrivato da al massimo {hotDays} giorni.{' '}
         <Link to="/callcenter/nuovo-lead">Inserimento lead</Link>
       </p>
-      <Table title="In evidenza da richiamare" rows={recall} variant="recall" regions={regions} callsOf={callsOf}  locks={locks} />
-      <Table title="Chiamate da effettuare" rows={toCall} variant="toCall" regions={regions} callsOf={callsOf}  locks={locks} />
-      <Table title="In evidenza non rispondono" rows={noAnswer} variant="recall" regions={regions} callsOf={callsOf}  locks={locks} />
+      <Table title="In evidenza da richiamare" rows={recall} variant="recall" regions={regions} callsOf={callsOf}  locks={locks} assignees={assignees} onAssign={assign} />
+      <Table title="Chiamate da effettuare" rows={toCall} variant="toCall" regions={regions} callsOf={callsOf}  locks={locks} assignees={assignees} onAssign={assign} />
+      <Table title="In evidenza non rispondono" rows={noAnswer} variant="recall" regions={regions} callsOf={callsOf}  locks={locks} assignees={assignees} onAssign={assign} />
     </div>
   );
 }

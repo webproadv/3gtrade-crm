@@ -109,6 +109,7 @@ const LEADS: StandardModule = {
     { name: 'phone', label: 'Telefono', type: 'phone', block: LEAD.info, inList: true },
     { name: 'do_not_call', label: 'Non chiamare (blacklist)', type: 'boolean', block: LEAD.info },
     { name: 'cold_lead', label: 'Lead freddo da lista', type: 'boolean', block: LEAD.info, options: { default: false } },
+    { name: 'call_assigned_to', label: 'Assegnato a (call center)', type: 'user', block: LEAD.info },
     { name: 'phone_invalid', label: 'Numero non valido', type: 'boolean', block: LEAD.info },
     { name: 'campaign', label: 'Campagna', type: 'text', block: LEAD.info },
     { name: 'commercial_lever', label: 'Leva commerciale', type: 'text', block: LEAD.info },
