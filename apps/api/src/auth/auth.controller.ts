@@ -1,3 +1,4 @@
+import { canProspect } from '../callcenter/lead-lists.controller';
 import { Body, Controller, Get, Ip, Post } from '@nestjs/common';
 import { z } from 'zod';
 import { parseBody } from '../common/validation';
@@ -58,6 +59,7 @@ export class AuthController {
         role: u.role,
         tenantName: u.tenant_name,
         permissions: sec.modules,
+        canProspect: await canProspect(tx, auth.userId),
       };
     });
   }

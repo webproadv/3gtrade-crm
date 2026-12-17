@@ -66,6 +66,7 @@ function TncShell() {
         { to: '/callcenter', label: 'Dashboard operatore', end: true },
         { to: '/callcenter/nuovo-lead', label: 'Inserimento lead' },
         { to: '/callcenter/liste', label: 'Carica Liste aziende' },
+        ...(me?.canProspect ? [{ to: '/callcenter/cerca-aziende', label: 'Cerca per zona e tipologia' }] : []),
         { to: '/callcenter/riepilogo', label: 'Riepilogo chiamate call center' },
         ...(has('CustomerCareCalls') ? [{ to: '/callcenter/riepilogo-customer-care', label: 'Riepilogo chiamate customer care' }] : []),
         { to: '/callcenter/zone', label: 'Ricerca per zona' },
