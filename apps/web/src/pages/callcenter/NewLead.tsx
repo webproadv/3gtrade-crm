@@ -13,7 +13,7 @@ export function NewLead() {
   const nav = useNavigate();
   const { me } = useSession();
   const [startedAt] = useState(() => new Date());
-  const [f, setF] = useState<Record<string, string>>({ contact_type: 'B2C' });
+  const [f, setF] = useState<Record<string, string>>({ contact_type: 'B2B' });
   const [outcomes, setOutcomes] = useState<CrmRecord[]>([]);
   const [users, setUsers] = useState<{ id: string; name: string }[]>([]);
   const [script, setScript] = useState('');

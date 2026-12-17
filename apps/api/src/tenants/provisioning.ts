@@ -303,6 +303,11 @@ export async function ensureStandardModules(pool: Pool): Promise<string[]> {
           WHERE f.module = 'Opportunities' AND f.name = 'create_pda' AND s.module = 'Opportunities' AND s.name = 'sales_stage'
             AND f.tenant_id = s.tenant_id AND f.sort_order <> s.sort_order + 1`,
       );
+      // tipo contatto predefinito dei lead: B2B (il B2C è raro)
+      await tx.query(
+        `UPDATE fields SET options = options || '{"default": "B2B", "values": ["B2B", "B2C"]}'::jsonb
+          WHERE module = 'Leads' AND name = 'customer_type' AND options->>'default' = 'B2C'`,
+      );
       await tx.query(
         `UPDATE fields SET options = options || '{"computed": true}'::jsonb
           WHERE ((module = 'Opportunities' AND name = 'lead_source') OR (module = 'SalesOrders' AND name = 'source'))
