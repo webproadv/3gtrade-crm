@@ -799,6 +799,9 @@ export function CallPage({ kind = 'Contacts' }: { kind?: 'Contacts' | 'Leads' })
         </table>
         <aside className="cc-script">
           <h2>Script chiamata</h2>
+          {kind === 'Leads' && contact?.data.cold_lead === true && (
+            <p className="cc-cold"><strong>Lead freddo, preso dal web: il cliente non ci conosce.</strong> Dobbiamo presentarci e spiegare cosa facciamo. Se chiede dove abbiamo preso il suo contatto, rispondiamo che lo abbiamo trovato sul web, su Google Maps, e che la sua azienda ha un alto potenziale di risparmio, per questo lo stiamo chiamando.</p>
+          )}
           <p>{String(settings?.data.script ?? '')}</p>
           {templates.length > 0 && (
             <>

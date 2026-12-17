@@ -1280,7 +1280,7 @@ describe('liste aziende da contattare', () => {
     expect(r.body.invalid.map((x: any) => x.row)).toEqual([4, 5]);
     const leads = (await as('cc').get('/records/Leads?filter[campaign]=Lista test')).body.items;
     expect(leads).toHaveLength(2);
-    expect(leads[0].data).toMatchObject({ customer_type: 'B2B', lead_status: 'Da contattare', lead_source: 'Call center' });
+    expect(leads[0].data).toMatchObject({ customer_type: 'B2B', lead_status: 'Da contattare', lead_source: 'Call center', cold_lead: true });
     expect(leads.find((l: any) => l.data.company === 'Rossi Metalli Srl').data.lead_region).toBe('Emilia-Romagna');
     // una seconda importazione della stessa lista non duplica nulla
     const again = await as('cc').post('/callcenter/lists/import', { listName: 'Lista test', rows: rows.slice(0, 2) });

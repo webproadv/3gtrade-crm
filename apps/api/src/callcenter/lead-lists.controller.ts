@@ -221,6 +221,7 @@ export class LeadListsController {
         customer_type: 'B2B',
         lead_status: 'Da contattare',
         lead_source: 'Call center',
+        cold_lead: true,
         campaign: b.listName,
         arrived_at: new Date().toISOString(),
         last_name: r.last_name || r.company,
