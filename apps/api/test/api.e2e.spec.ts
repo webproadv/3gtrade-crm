@@ -1363,6 +1363,41 @@ describe('esito appuntamento', () => {
   });
 });
 
+describe('stesso agente in tutte le fasi', () => {
+  it('conversione, PDA e riassegnazioni seguono l\'agente del lead', async () => {
+    const repId = (await as('rep1').get('/auth/me')).body.id;
+    const rep2Id = (await as('rep2').get('/auth/me')).body.id;
+    const a1 = await as('admin').post('/records/Agents', { data: { name: 'Agente Stessa Fase', user_id: repId, work_start: '09:00', work_end: '18:00', regions: ['Lombardia'] } });
+    const lead = await as('admin').post('/records/Leads', { data: { last_name: 'Fase Srl', company: 'Fase Srl', customer_type: 'B2B', phone: '0513333333' }, ownerId: repId });
+    const act = await as('admin').post('/records/Activities', { data: { subject: 'Richiamo', activity_type: 'Chiamata', start: '2030-05-01T09:00:00Z', lead_id: lead.body.id }, ownerId: repId });
+    // convertito dall'admin: cliente, contatto e opportunità vanno all'agente del lead
+    const c = await as('admin').post(`/leads/${lead.body.id}/convert`, {});
+    expect(c.status).toBe(201);
+    for (const [m, id] of [['Accounts', c.body.accountId], ['Contacts', c.body.contactId], ['Opportunities', c.body.opportunityId]]) {
+      expect((await as('admin').get(`/records/${m}/${id}`)).body.ownerId).toBe(repId);
+    }
+    // PDA creata dall'admin senza assegnatario: resta all'agente dell'opportunità
+    await as('admin').patch(`/records/Opportunities/${c.body.opportunityId}`, { data: { sales_stage: 'Chiusa vinta' } });
+    const pda = await as('admin').post('/records/SalesOrders', { data: { subject: 'Fase - FV', account_id: c.body.accountId, opportunity_id: c.body.opportunityId } });
+    expect(pda.status).toBe(201);
+    expect(pda.body.ownerId).toBe(repId);
+    // riassegnando l'opportunità, passa al nuovo agente anche la PDA
+    await as('admin').patch(`/records/Opportunities/${c.body.opportunityId}`, { data: {}, ownerId: rep2Id });
+    expect((await as('admin').get(`/records/SalesOrders/${pda.body.id}`)).body.ownerId).toBe(rep2Id);
+    expect(act.status).toBe(201);
+    await as('admin').del(`/records/Agents/${a1.body.id}`); // non interferisce con gli altri test
+  });
+
+  it('riassegnando un lead passano al nuovo agente anche le attività pianificate', async () => {
+    const repId = (await as('rep1').get('/auth/me')).body.id;
+    const rep2Id = (await as('rep2').get('/auth/me')).body.id;
+    const lead = await as('admin').post('/records/Leads', { data: { last_name: 'Passa Srl', company: 'Passa Srl', customer_type: 'B2B', phone: '0514444444' }, ownerId: repId });
+    const act = await as('admin').post('/records/Activities', { data: { subject: 'Richiamo', activity_type: 'Chiamata', start: '2030-05-02T09:00:00Z', lead_id: lead.body.id }, ownerId: repId });
+    await as('admin').patch(`/records/Leads/${lead.body.id}`, { data: {}, ownerId: rep2Id });
+    expect((await as('admin').get(`/records/Activities/${act.body.id}`)).body.ownerId).toBe(rep2Id);
+  });
+});
+
 describe('call center: lead, agenda, dati di esempio', () => {
   let agentId: string;
   const outcomeId = async (name: string) => {

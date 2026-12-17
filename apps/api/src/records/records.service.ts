@@ -289,6 +289,11 @@ export class RecordsService {
     if (module === 'Calls') await checkCall(tx, data, sec.isAdmin || !!sec.modules.Calls?.viewAll);
     if (module === 'AgentSlots') await checkAgentSlot(tx, data, { userId: sec.userId, privileged: sec.isAdmin || !!sec.modules.AgentSlots?.viewAll });
     let ownerId = body.ownerId ? await this.checkOwner(tx, body.ownerId) : sec.userId;
+    if (module === 'SalesOrders' && !body.ownerId && typeof data.opportunity_id === 'string') {
+      // la PDA resta allo stesso agente dell'opportunità
+      const opp = (await tx.query(`SELECT owner_id FROM records WHERE id = $1 AND module = 'Opportunities'`, [data.opportunity_id])).rows[0];
+      if (opp) ownerId = opp.owner_id;
+    }
     if (module === 'AgentSlots' && !body.ownerId) {
       // lo slot appartiene al consulente dell'agenda: così lo vede (e solo lui, con il centralino) anche se lo ha inserito il centralino
       const au = (await tx.query(`SELECT data->>'user_id' AS u FROM records WHERE id = $1 AND module = 'Agents'`, [data.agent_id])).rows[0]?.u;
@@ -445,7 +450,39 @@ export class RecordsService {
       if (lead && lead.owner_id !== data.agent_id) {
         await tx.query(`UPDATE records SET owner_id = $2, updated_at = now() WHERE id = $1`, [data.lead_id, data.agent_id]);
         await this.history(tx, sec, String(data.lead_id), 'update', { ownerId: [lead.owner_id, data.agent_id] });
+        await this.cascadeOwner(tx, sec, 'Leads', String(data.lead_id), lead.owner_id, String(data.agent_id));
       }
+    }
+  }
+
+  /**
+   * Tutte le fasi di lavorazione seguono lo stesso agente: quando cambia l'assegnatario di un lead o di un'opportunità,
+   * passano a lui anche i record collegati che erano ancora del vecchio assegnatario
+   * (attività pianificate, cliente/contatto/opportunità nati dal lead, PDA dell'opportunità).
+   */
+  private async cascadeOwner(tx: Tx, sec: SecurityContext, module: string, id: string, oldOwner: string, newOwner: string, data?: Record<string, unknown>) {
+    if (module !== 'Leads' && module !== 'Opportunities') return;
+    const move = async (where: string, params: unknown[]) => {
+      const rows = (
+        await tx.query<{ id: string; module: string }>(
+          `UPDATE records SET owner_id = $1, updated_at = now() WHERE deleted_at IS NULL AND owner_id = $2 AND ${where} RETURNING id, module`,
+          [newOwner, oldOwner, ...params],
+        )
+      ).rows;
+      for (const r of rows) await this.history(tx, sec, r.id, 'update', { ownerId: [oldOwner, newOwner] });
+      return rows;
+    };
+    const d = data ?? ((await tx.query(`SELECT data FROM records WHERE id = $1`, [id])).rows[0]?.data as Record<string, unknown>) ?? {};
+    if (module === 'Leads') {
+      await move(`module = 'Activities' AND data->>'lead_id' = $3 AND data->>'status' = 'Pianificata'`, [id]);
+      const linked = ['converted_account_id', 'converted_contact_id', 'converted_opportunity_id'].map((k) => d[k]).filter((v): v is string => typeof v === 'string');
+      if (linked.length) {
+        await move(`id = ANY($3::uuid[]) AND module IN ('Accounts','Contacts','Opportunities')`, [linked]);
+        if (typeof d.converted_opportunity_id === 'string') await this.cascadeOwner(tx, sec, 'Opportunities', d.converted_opportunity_id, oldOwner, newOwner);
+      }
+    } else {
+      await move(`module = 'SalesOrders' AND data->>'opportunity_id' = $3`, [id]);
+      await move(`module = 'Activities' AND data->>'opportunity_id' = $3 AND data->>'status' = 'Pianificata'`, [id]);
     }
   }
 
@@ -516,6 +553,7 @@ export class RecordsService {
     await this.history(tx, sec, id, 'update', changes);
     await enqueueEvent(tx, sec.tenantId, 'record.updated', { module, recordId: id, userId: sec.userId, changes, viaWorkflow: sec.viaWorkflow });
     await this.afterWrite(tx, sec, module, id, row.data, next);
+    if (ownerId !== row.owner_id) await this.cascadeOwner(tx, sec, module, id, row.owner_id, ownerId, next);
     return this.get(tx, sec, module, id);
   }
 

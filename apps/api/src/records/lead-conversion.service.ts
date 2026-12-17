@@ -50,6 +50,11 @@ export class LeadConversionService {
     // solo i campi del lead che l'utente può vedere vengono copiati
     const lead = (await this.records.get(tx, sec, 'Leads', leadId)).data;
     const s = (k: string) => (typeof lead[k] === 'string' ? (lead[k] as string) : undefined);
+    // tutte le fasi restano allo stesso agente: se il lead è assegnato a un consulente, cliente/contatto/opportunità vanno a lui
+    const leadAgent = (
+      await tx.query(`SELECT 1 FROM records WHERE module = 'Agents' AND deleted_at IS NULL AND data->>'user_id' = $1 LIMIT 1`, [row.owner_id])
+    ).rows[0];
+    if (!input.ownerId && leadAgent) input = { ...input, ownerId: row.owner_id as string };
     const person = [s('last_name'), s('first_name')].filter(Boolean).join(' ');
 
     let accountId = input.accountId;
