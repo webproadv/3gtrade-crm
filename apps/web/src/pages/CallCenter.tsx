@@ -609,7 +609,7 @@ export function CallPage({ kind = 'Contacts' }: { kind?: 'Contacts' | 'Leads' })
   const [history, setHistory] = useState<CrmRecord[]>([]);
   const [settings, setSettings] = useState<CrmRecord | null>(null);
   const [startedAt] = useState(() => new Date());
-  const [f, setF] = useState<Record<string, string>>({ contact_type: 'B2C' });
+  const [f, setF] = useState<Record<string, string>>({ contact_type: 'B2B' });
   const [error, setError] = useState('');
   const [errors, setErrors] = useState<Record<string, string>>({});
 
@@ -705,8 +705,8 @@ export function CallPage({ kind = 'Contacts' }: { kind?: 'Contacts' | 'Leads' })
             {row(
               'Tipo contatto',
               <select value={f.contact_type} onChange={set('contact_type')}>
-                <option>B2C</option>
                 <option>B2B</option>
+                <option>B2C</option>
               </select>,
             )}
             {row('Numero di telefono', <b>{phone} - {contact.label}{city ? ` - ${city}` : ''}</b>)}

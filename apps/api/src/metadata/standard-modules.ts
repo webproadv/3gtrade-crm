@@ -103,7 +103,7 @@ const LEADS: StandardModule = {
       label: 'Tipologia cliente',
       type: 'picklist',
       block: LEAD.info,
-      options: { values: ['B2C', 'B2B'], default: 'B2C' },
+      options: { values: ['B2B', 'B2C'], default: 'B2B' },
     },
     { name: 'email', label: 'Email', type: 'email', block: LEAD.info, inList: true },
     { name: 'phone', label: 'Telefono', type: 'phone', block: LEAD.info, inList: true },
