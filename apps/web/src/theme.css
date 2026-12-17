@@ -150,3 +150,6 @@ tbody tr:hover > td { background-color: #3b4080 !important; }
 .cc-table tbody tr.cc-late:hover > td { background-color: #7a3050 !important; }
 /* righe filtro e totali restano distinte */
 .cc-filter-row td { background: #20234a !important; }
+
+/* avviso lead freddo nello script chiamata */
+.cc-script .cc-cold { background: #3a2f12; border: 1px solid #e0a73a; color: #ffe9b8; margin: 8px; border-radius: 4px; }
