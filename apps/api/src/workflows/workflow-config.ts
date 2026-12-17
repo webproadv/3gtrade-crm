@@ -35,7 +35,6 @@ export const ConditionSchema = z.object({
 });
 
 /** Destinatario: "owner" (assegnatario), "user:<id>", "field:<campo email>" o "field:<relazione>.<campo email>". */
-const RECIPIENT = /^(owner|user:[0-9a-f-]{36}|field:[a-z0-9_]+(\.[a-z0-9_]+)?)$/;
 
 export const ActionSchema = z.discriminatedUnion('type', [
   z.object({
@@ -53,12 +52,6 @@ export const ActionSchema = z.discriminatedUnion('type', [
     assignTo: z.string().regex(/^(owner|user:[0-9a-f-]{36})$/).default('owner'),
     description: z.string().max(4000).default(''),
   }),
-  z.object({
-    type: z.literal('send_email'),
-    to: z.string().regex(RECIPIENT, 'destinatario non valido'),
-    subject: z.string().trim().min(1, 'obbligatorio').max(300),
-    body: z.string().max(20000).default(''),
-  }),
 ]);
 export type Action = z.infer<typeof ActionSchema>;
 
@@ -74,4 +67,3 @@ export const WorkflowBodySchema = z.object({
 export type WorkflowBody = z.infer<typeof WorkflowBodySchema>;
 
 /** Un'email è per il cliente se l'indirizzo viene da un campo del record (non da un utente del CRM). */
-export const isCustomerRecipient = (to: string) => to.startsWith('field:');

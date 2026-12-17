@@ -162,14 +162,6 @@ export class WorkflowsService {
         }
         texts.push(a.subject, a.description);
       }
-      if (a.type === 'send_email') {
-        if (a.to.startsWith('user:') && !(await this.userExists(tx, a.to.slice(5)))) errors[`${key}.to`] = 'utente inesistente';
-        if (a.to.startsWith('field:')) {
-          const msg = await this.checkPath(tx, byName, a.to.slice(6), 'email');
-          if (msg) errors[`${key}.to`] = msg;
-        }
-        texts.push(a.subject, a.body);
-      }
       for (const text of texts) {
         for (const m of text.matchAll(PLACEHOLDER)) {
           if (SPECIAL.has(m[1])) continue;

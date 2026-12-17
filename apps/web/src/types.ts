@@ -191,8 +191,7 @@ export type WorkflowAction =
       dueDays: number;
       assignTo: string;
       description: string;
-    }
-  | { type: 'send_email'; to: string; subject: string; body: string };
+    };
 
 export interface Workflow {
   id: string;

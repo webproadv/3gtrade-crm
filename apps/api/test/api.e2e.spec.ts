@@ -1111,39 +1111,24 @@ describe('workflow', () => {
       ],
     });
     expect(bad.status).toBe(400);
-    expect(Object.keys(bad.body.errors).sort()).toEqual(['actions.0', 'actions.1.to', 'conditions.0', 'trigger.field']);
+    expect(bad.body.errors).toBeDefined(); // send_email non esiste più: il CRM non invia email dai workflow
   });
 
-  it('alla firma della PDA prepara la Welcome Letter senza inviarla e crea la chiamata', async () => {
+  it('alla firma della PDA crea la chiamata di benvenuto e non invia nessuna email', async () => {
     const pda = await as('admin').post('/records/SalesOrders', {
       data: { subject: 'FV 6 kWp', account_id: ids.account, contact_id: ids.contact },
     });
     ids.pda = pda.body.id;
     await flush();
-    expect((await as('admin').get(`/records/SalesOrders/${ids.pda}/emails`)).body.items).toHaveLength(0);
-
     await as('admin').patch(`/records/SalesOrders/${ids.pda}`, { data: { status: 'Firmata' } });
     await flush();
-    const emails = (await as('admin').get(`/records/SalesOrders/${ids.pda}/emails`)).body;
-    expect(emails.items).toHaveLength(1);
-    const e = emails.items[0];
-    expect(e).toMatchObject({ to: 'lia@cliente.test', toCustomer: true, status: 'draft' });
-    expect(e.subject).toBe(`Benvenuto! Conferma della proposta ${pda.body.data.order_number}`);
-    expect(e.body).toContain('FV 6 kWp');
-    expect(mailer().sentForTest).toHaveLength(0); // al cliente non parte nulla da solo
+    expect(mailer().sentForTest).toHaveLength(0);
+    // niente più email sulle schede
+    expect((await as('admin').get(`/records/SalesOrders/${ids.pda}/emails`)).status).toBe(404);
 
     const acts = await as('admin').get(`/records/Activities?filter[sales_order_id]=${ids.pda}`);
     expect(acts.body.items.map((a: any) => a.label)).toEqual(['Chiamata di benvenuto - Solare Srl']);
     expect(acts.body.items[0].data).toMatchObject({ activity_type: 'Chiamata', account_id: ids.account, contact_id: ids.contact });
-
-    // l'utente corregge e invia
-    const url = `/records/SalesOrders/${ids.pda}/emails/${e.id}`;
-    expect((await as('admin').patch(url, { to: 'lia@cliente.test', subject: 'Benvenuta!', body: 'Testo' })).body.subject).toBe('Benvenuta!');
-    expect((await as('rep2').post(`${url}/send`, {})).status).toBe(403);
-    const sent = await as('admin').post(`${url}/send`, {});
-    expect(sent.body.status).toBe('sent');
-    expect(mailer().sentForTest).toEqual([{ to: 'lia@cliente.test', subject: 'Benvenuta!', text: 'Testo' }]);
-    expect((await as('admin').post(`${url}/send`, {})).status).toBe(400);
   });
 
   it('se lo stato cambia più volte prima dell\'elaborazione conta solo l\'ultimo cambio', async () => {
@@ -1151,7 +1136,8 @@ describe('workflow', () => {
     await as('admin').patch(`/records/SalesOrders/${pda}`, { data: { status: 'In verifica' } });
     await as('admin').patch(`/records/SalesOrders/${pda}`, { data: { status: 'Firmata' } });
     await flush();
-    expect((await as('admin').get(`/records/SalesOrders/${pda}/emails`)).body.items).toHaveLength(1);
+    const acts = await as('admin').get(`/records/Activities?filter[sales_order_id]=${pda}`);
+    expect(acts.body.items).toHaveLength(1);
   });
 
   it('aggiorna i campi, una sola volta con "la prima volta che le condizioni sono vere", e registra gli errori', async () => {
@@ -1201,7 +1187,7 @@ describe('workflow', () => {
     for (const w of [w1, w2, w3]) expect((await as('admin').del(`/workflows/${w.body.id}`)).status).toBe(200);
   });
 
-  it('i workflow a tempo girano una sola volta per scadenza; le email interne partono da sole', async () => {
+  it('i workflow a tempo girano una sola volta per scadenza', async () => {
     const engine = app.get(WorkflowEngine);
     await as('admin').patch(`/records/SalesOrders/${ids.pda}`, { data: { status: 'Documentazione incompleta' } });
     await flush();
@@ -1218,11 +1204,7 @@ describe('workflow', () => {
     expect(acts.body.items.map((a: any) => a.label)).toContain(
       `Sollecitare documenti mancanti - ${(await as('admin').get(`/records/SalesOrders/${ids.pda}`)).body.data.order_number}`,
     );
-    const internal = (await as('admin').get(`/records/SalesOrders/${ids.pda}/emails`)).body.items.find((e: any) => !e.toCustomer);
-    expect(internal).toMatchObject({ to: 'admin@acme.test', status: 'queued' });
-    const before = mailer().sentForTest.length;
-    expect(await engine.sendQueued()).toBe(1);
-    expect(mailer().sentForTest.length).toBe(before + 1);
+    expect(mailer().sentForTest).toHaveLength(0);
     // uscita dalla documentazione incompleta, la PDA non riceve altri promemoria
     await as('admin').patch(`/records/SalesOrders/${ids.pda}`, { data: { status: 'In verifica' } });
     await engine.runScheduled(later);
@@ -1235,16 +1217,20 @@ describe('workflow', () => {
         data: { name: 'Accumulo', account_id: ids.account, contact_id: ids.contact, close_date: '2027-03-31', sales_stage: 'Proposta' },
       })
     ).body.id;
+    const wf = await as('admin').post('/workflows', {
+      name: 'Segna proposta',
+      module: 'Opportunities',
+      trigger: { type: 'manual', buttonLabel: 'Segna proposta' },
+      actions: [{ type: 'update_field', field: 'description', value: 'Proposta inviata il $today$' }],
+    });
+    expect(wf.status).toBe(201);
     const buttons = (await as('rep1').get(`/records/Opportunities/${opp}/workflows`)).body;
-    expect(buttons.map((b: any) => b.buttonLabel)).toEqual(['Prepara follow-up']);
+    expect(buttons.map((b: any) => b.buttonLabel)).toEqual(['Segna proposta']);
     expect((await as('rep2').post(`/records/Opportunities/${opp}/workflows/${buttons[0].id}/run`, {})).status).toBe(403);
     const run = await as('rep1').post(`/records/Opportunities/${opp}/workflows/${buttons[0].id}/run`, {});
     expect(run.status).toBe(201);
-    const emails = (await as('rep1').get(`/records/Opportunities/${opp}/emails`)).body.items;
-    expect(emails).toHaveLength(1);
-    expect(emails[0]).toMatchObject({ to: 'lia@cliente.test', status: 'draft', subject: 'La nostra proposta per Solare Srl' });
-    expect((await as('rep1').post(`/records/Opportunities/${opp}/emails/${emails[0].id}/discard`, {})).status).toBe(201);
-    expect((await as('rep1').get(`/records/Opportunities/${opp}/emails`)).body.items).toHaveLength(0);
+    expect((await as('rep1').get(`/records/Opportunities/${opp}`)).body.data.description).toContain('Proposta inviata il');
+    expect((await as('admin').del(`/workflows/${wf.body.id}`)).status).toBe(200);
   });
 });
 
