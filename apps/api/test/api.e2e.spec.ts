@@ -786,12 +786,12 @@ describe('call center', () => {
     const idoneo = await as('cc').post('/records/Calls', { data: { contact_id: contactId, outcome_id: await outcomeId('Non idoneo'), reason: 'Fuori zona' } });
     expect(idoneo.status).toBe(201);
     await drain();
-    // l'appuntamento è nel calendario una sola volta: come slot dell'agenda del consulente (se ha un'agenda) altrimenti come attività
+    // l'attività Appuntamento esiste sempre (il commerciale vi registra l'esito)
     const acts = await as('cc').get('/records/Activities?pageSize=100');
     const asActivity = acts.body.items.some((a: any) => a.data.activity_type === 'Appuntamento' && a.data.contact_id === contactId);
     const slots = (await as('admin').get('/records/AgentSlots?pageSize=200')).body.items;
     const asSlot = slots.some((s: any) => s.data.call_id === ok.body.id);
-    expect(asActivity !== asSlot).toBe(true);
+    expect(asActivity).toBe(true); // l'attività c'è sempre; con lo slot il calendario unico mostra una voce sola
   });
 
   it('"Non risponde" pianifica il richiamo dopo il tempo dei parametri', async () => {
@@ -1295,6 +1295,74 @@ describe('liste aziende da contattare', () => {
   });
 });
 
+describe('esito appuntamento', () => {
+  const mk = async (rep: string) => {
+    const repId = (await as(rep).get('/auth/me')).body.id;
+    const lead = await as('admin').post('/records/Leads', { data: { last_name: 'Esito Srl', company: 'Esito Srl', customer_type: 'B2B', phone: '0511111111' } });
+    expect(lead.status).toBe(201);
+    const act = await as('admin').post('/records/Activities', {
+      data: { subject: 'Appuntamento: Esito Srl', activity_type: 'Appuntamento', start: '2030-04-10T09:00:00Z', lead_id: lead.body.id },
+      ownerId: repId,
+    });
+    expect(act.status).toBe(201);
+    return { repId, lead: lead.body.id as string, act: act.body.id as string };
+  };
+
+  it('trattativa in corso: crea cliente e opportunità assegnati al commerciale', async () => {
+    const { repId, lead, act } = await mk('rep1');
+    const r = await as('rep1').patch(`/records/Activities/${act}`, { data: { appointment_outcome: 'Trattativa in corso' } });
+    expect(r.status).toBe(200);
+    expect(r.body.followUp.opportunityId).toBeTruthy();
+    const opp = (await as('rep1').get(`/records/Opportunities/${r.body.followUp.opportunityId}`)).body;
+    expect(opp.ownerId).toBe(repId);
+    const acc = (await as('rep1').get(`/records/Accounts/${r.body.followUp.accountId}`)).body;
+    expect(acc.ownerId).toBe(repId);
+    expect(r.body.data.status).toBe('Completata');
+    expect(r.body.data.opportunity_id).toBe(opp.id);
+    expect((await as('admin').get(`/records/Leads/${lead}`)).body.data.lead_status).toBe('Convertito');
+    // salvando di nuovo lo stesso esito non si crea nulla
+    const again = await as('rep1').patch(`/records/Activities/${act}`, { data: { appointment_outcome: 'Trattativa in corso', description: 'x' } });
+    expect(again.body.followUp).toBeUndefined();
+  });
+
+  it('da richiamare: nessun cliente, richiamo in agenda alla data indicata', async () => {
+    const { repId, lead, act } = await mk('rep1');
+    const bad = await as('rep1').patch(`/records/Activities/${act}`, { data: { appointment_outcome: 'Da richiamare agente' } });
+    expect(bad.status).toBe(400);
+    const r = await as('rep1').patch(`/records/Activities/${act}`, { data: { appointment_outcome: 'Da richiamare agente', callback_date: '2030-04-20T10:00:00Z' } });
+    expect(r.status).toBe(200);
+    expect(r.body.followUp.opportunityId).toBeUndefined();
+    const cb = (await as('rep1').get(`/records/Activities/${r.body.followUp.callbackActivityId}`)).body;
+    expect(cb.ownerId).toBe(repId);
+    expect(cb.data).toMatchObject({ activity_type: 'Chiamata', status: 'Pianificata', lead_id: lead });
+    expect(cb.data.start).toContain('2030-04-20');
+    expect((await as('admin').get(`/records/Leads/${lead}`)).body.data.converted_at).toBeUndefined();
+  });
+
+  it('da richiamare call center: il richiamo torna a chi aveva preso l\'appuntamento', async () => {
+    const lead = await as('cc').post('/records/Leads', { data: { last_name: 'CC Srl', company: 'CC Srl', customer_type: 'B2B', phone: '0512222222' } });
+    const repId = (await as('rep1').get('/auth/me')).body.id;
+    const ccId = (await as('cc').get('/auth/me')).body.id;
+    const act = await as('cc').post('/records/Activities', {
+      data: { subject: 'Appuntamento: CC Srl', activity_type: 'Appuntamento', start: '2030-04-11T09:00:00Z', lead_id: lead.body.id },
+      ownerId: repId,
+    });
+    expect(act.status).toBe(201);
+    const r = await as('rep1').patch(`/records/Activities/${act.body.id}`, { data: { appointment_outcome: 'Da richiamare call center', callback_date: '2030-04-25T15:00:00Z' } });
+    expect(r.status).toBe(200);
+    const cb = (await as('cc').get(`/records/Activities/${r.body.followUp.callbackActivityId}`)).body;
+    expect(cb.ownerId).toBe(ccId);
+  });
+
+  it('non interessato: chiude l\'appuntamento senza creare il cliente', async () => {
+    const { lead, act } = await mk('rep1');
+    const r = await as('rep1').patch(`/records/Activities/${act}`, { data: { appointment_outcome: 'Non interessato' } });
+    expect(r.status).toBe(200);
+    expect(r.body.data.status).toBe('Completata');
+    expect((await as('admin').get(`/records/Leads/${lead}`)).body.data.lead_status).toBe('Non qualificato');
+  });
+});
+
 describe('call center: lead, agenda, dati di esempio', () => {
   let agentId: string;
   const outcomeId = async (name: string) => {
@@ -1324,7 +1392,7 @@ describe('call center: lead, agenda, dati di esempio', () => {
     // l'appuntamento compare una volta sola nel calendario: o come slot in agenda o come attività, mai entrambi
     const slots = (await as('admin').get('/records/AgentSlots?pageSize=200')).body.items.filter((s: any) => s.data.call_id === ok.body.id);
     const apps = (await as('admin').get(`/records/Activities?filter[lead_id]=${lead.body.id}&pageSize=50`)).body.items.filter((a: any) => a.data.activity_type === 'Appuntamento');
-    expect(slots.length + apps.length).toBe(1);
+    expect(apps.length).toBe(1); // attività sempre presente; il calendario unico non la duplica con lo slot
     // e compare nel calendario del CRM (dell'agente e del centralino)
     const calUrl = '/calendar?from=2030-01-25T00:00:00Z&to=2030-02-10T00:00:00Z';
     const inCal = (r: any) => r.body.items.filter((i: any) => i.data.activity_type === 'Appuntamento' && i.data.start.startsWith('2030-02-01'));

@@ -502,6 +502,24 @@ export const STANDARD_MODULES: StandardModule[] = [
         options: { module: 'Opportunities' },
       },
       { name: 'description', label: 'Descrizione', type: 'textarea', block: 'Descrizione' },
+      {
+        name: 'appointment_outcome',
+        label: 'Esito appuntamento',
+        type: 'picklist',
+        block: 'Esito appuntamento',
+        inList: true,
+        options: {
+          values: ['Non interessato', 'Da richiamare call center', 'Da richiamare agente', 'Trattativa in corso'],
+          showWhen: { field: 'activity_type', in: ['Appuntamento'] },
+        },
+      },
+      {
+        name: 'callback_date',
+        label: 'Data prevista richiamo',
+        type: 'datetime',
+        block: 'Esito appuntamento',
+        options: { showWhen: { field: 'appointment_outcome', in: ['Da richiamare call center', 'Da richiamare agente'] } },
+      },
     ],
   },
   {
